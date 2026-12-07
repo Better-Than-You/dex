@@ -1,214 +1,140 @@
+<div align="center">
+
 # Dex
 
-Dex is an offline, deterministic voice command launcher for Arch Linux and
-Wayland compositors that support layer-shell (Hyprland, niri, Sway, river, KDE
-Plasma). GNOME does not. It renders a floating Material Design 3 pill above the desktop,
-captures 16 kHz mono speech locally, and turns finalised utterances into either
-a maths result (copied to the clipboard) or a configured command. No audio or
-text ever leaves the machine.
+**Say it. Dex does it.**<br>
+An offline voice command launcher and spoken calculator for Wayland.<br>
+Your speech is recognised on your own machine and never uploaded.
 
-**Architecture:** live microphone capture, Silero VAD, single-shot NVIDIA Parakeet
-ASR (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`), a vector/ML-aware maths
-evaluator, a symbolic differentiator, and an optional on-demand `llama.cpp`
-translator for noisy maths/calculus speech. The text-injection stub remains
-available for testing.
+[Install](#install) · [Usage](#usage) · [Safety](#safety) · [How it works](#how-it-works) · [Configuration](#configuration) · [Contributing](#contributing)
 
-Nothing is sent to a network service. Desktop commands and ordinary maths are
-handled deterministically; the small local SLM is only paged in for an
-unmatched maths/calculus utterance, and every SLM failure falls back to the
-deterministic parser.
+[![CI](https://github.com/Better-Than-You/dex/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Better-Than-You/dex/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Better-Than-You/dex?color=0a7bbb)](https://github.com/Better-Than-You/dex/releases/latest)
+![Speech: on-device](https://img.shields.io/badge/speech-on--device-2ea44f)
 
-## Architecture
+![Arch Linux](https://img.shields.io/badge/Arch_Linux-1793D1?logo=archlinux&logoColor=white)
+![Wayland](https://img.shields.io/badge/Wayland-FFBC00?logo=wayland&logoColor=black)
+![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)
+![Qt 6](https://img.shields.io/badge/Qt-6.6%2B-41CD52?logo=qt&logoColor=white)
+![CMake](https://img.shields.io/badge/CMake-3.21%2B-064F8C?logo=cmake&logoColor=white)
 
-The QML shell is a thin view over a C++20 core; everything below it is
-unit-testable without a microphone, display server or model bundle.
+<!-- Hero image and demo video go here. -->
 
-```mermaid
-flowchart TD
-    mic[Microphone · 16 kHz mono] --> ring[SPSC ring buffer]
-    ring --> vad[Silero VAD]
-    vad --> asr[Parakeet offline decode · dex-asr thread]
-    asr --> engine[CommandEngine]
-    ipc[IPC FINAL / stub injection] --> engine
-    engine --> router{RuleRouter match?}
-    router -->|yes| action[ActionDispatcher]
-    router -->|no| gate{Maths gate}
-    gate -->|no| none[Outcome::None]
-    gate -->|yes| slm{SLM available?}
-    slm -->|yes| json[GBNF JSON · eval / diff]
-    slm -->|no| det[Deterministic parser]
-    json --> det
-    det --> ui[M3 overlay · wl-copy]
-    action --> ui
-```
+</div>
 
-| Layer | Modules | Thread | Responsibility |
-| --- | --- | --- | --- |
-| Capture | `AudioCapture`, `SpscRingBuffer` | GUI | 16 kHz mono samples, RMS level, lock-free handoff |
-| ASR | `SherpaWorker`, `SherpaTranscriptProvider`, `ModelLayout` | `dex-asr` | VAD, pre-roll, single-shot Parakeet decode |
-| Engine | `TextNormalizer`, `RuleRouter`, `MathEvaluator`, `SymbolicDifferentiator`, `LlamaMathTranslator`, `CommandEngine` | calling thread | Routing, maths, calculus, optional SLM |
-| Core | `Config`, `AppController`, `IpcServer`, `ActionDispatcher` | GUI | State machine, socket control, command execution |
-| UI | `Main.qml`, `Theme.qml`, `components/` | GUI | M3 pill, confirmation card, maths result card |
+---
 
-Design invariants:
+## What you can say
 
-- Desktop rules always run first on a 0 ms regex path; they never wake the SLM.
-- `ITranscriptProvider` is the only upstream contract, so stub and Parakeet are
-  interchangeable.
-- sherpa-onnx objects stay on `dex-asr`; the audio producer never blocks (drops
-  are counted when inference stalls).
-- Every SLM failure — no build support, missing GGUF, bad JSON, unusable
-  expression — falls back to the deterministic parser.
+| You say | Dex does |
+| :--- | :--- |
+| *"search hyprland layer shell"* | Searches the web in your browser |
+| *"open browser"* · *"open files"* | Opens your browser or file manager |
+| *"launch firefox"* | Starts any program by name |
+| *"sqrt 16 plus 2 power 3"* | Copies `12` to the clipboard |
+| *"sigma function of ln2"* | Copies `0.666667` |
+| *"half into y hat minus y whole square in respect to y hat"* | Differentiates it: `y_hat - y` |
 
-## Metrics
+Add your own commands in [one TOML file](#configuration).
 
-Measured on the development build (2026-11-20); CI prints the same source and
-test counts on every run via `scripts/project-metrics.sh`.
+## Highlights
 
-| Area | Metric | Value |
-| --- | --- | --- |
-| Code | C++ / QML sources | 33 C++ files · 5 QML files |
-| Code | Lines of code | 5,044 C++ (core 1,043 · engine 2,699 · provider 1,302) · 663 QML |
-| Tests | Suites / checks | 9 suites · 94 passing checks (with GGUF); 4 SLM rows skip without it |
-| Tests | Test code | 1,353 lines across 9 QtTest suites |
-| Artifacts | Binaries | `dex` ≈ 2.6 MB · `libdex_core.a` ≈ 3.0 MB (Release, llama.cpp enabled) |
-| Audio | Sample rate / ring buffer | 16 kHz mono float · 65,536 samples ≈ 4.1 s |
-| ASR | Worker tick / pre-roll | 30 ms · ~600 ms pre-roll |
-| ASR | Zero-padding buckets | 32k / 64k / 128k / 240k samples (2 / 4 / 8 / 15 s) |
-| Engine | Router path | 0 ms — `QRegularExpression` only |
-| SLM | Cold start / idle unload | ~0.3–1.5 s (316 ms measured) · 60 s default |
-| Models | Parakeet / SLM | TDT 0.6B v2 INT8 · Qwen3.5 0.8B Q4_K_M (~510 MB) |
+| | |
+| :--- | :--- |
+| 🔒 **Local speech** | Silero VAD and NVIDIA Parakeet run on your CPU |
+| ⚡ **Rules first** | Desktop commands are plain regex matches, with no language model involved |
+| 🧮 **Real maths** | Scalars, vectors, `softmax`, `sigmoid`, `relu` and symbolic derivatives |
+| 🧠 **Optional small model** | Cleans up noisy maths speech, loads on demand and unloads when idle |
+| 🎨 **Material Design 3** | A floating pill that pulses with your voice |
+| 🪟 **Layer-shell native** | Hyprland, niri, Sway, river and KDE Plasma (not GNOME) |
 
-## Requirements
+## Install
 
-- C++20 compiler, CMake ≥ 3.21, Ninja
-- Qt 6.6+ (`Core`, `Gui`, `Qml`, `Quick`, `QuickControls2`, `Multimedia`,
-  `Network`, `Test`)
-- `layer-shell-qt`
-- `toml++`
-- `sherpa-onnx` C API + ONNX Runtime (headers and `libsherpa-onnx-c-api.so`)
-- Optional: `llama.cpp` (`llama.h`, `libllama.so`) — enables the on-demand
-  maths/calculus translator. Dex builds and runs without it.
-- PipeWire/PulseAudio input device that supports 16 kHz mono
-- `socat` (optional, for the IPC smoke test)
-- `wl-copy` at runtime for the maths clipboard result
+Dex is built from source. You need Arch Linux (or similar), a layer-shell
+compositor and a microphone that supports 16 kHz mono.
 
-On Arch:
+**1. Install the packages**
 
 ```sh
-pkexec pacman -S --needed qt6-base qt6-declarative qt6-quickcontrols2 \
-  qt6-multimedia layer-shell-qt tomlplusplus socat
+sudo pacman -S --needed base-devel cmake ninja git curl \
+  qt6-base qt6-declarative qt6-multimedia layer-shell-qt tomlplusplus wl-clipboard
 ```
 
-Install the sherpa-onnx prebuilt bundle (or build it) so that
-`/usr/local/include/sherpa-onnx/c-api/c-api.h` and
-`/usr/local/lib/libsherpa-onnx-c-api.so` exist. `cmake/FindSherpaOnnx.cmake`
-adds the right include/library paths and an rpath.
+**2. Install [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases)** (C API and ONNX Runtime), so that these exist:
 
-For the maths SLM, build/install `llama.cpp` so that `llama.h` and
-`libllama.so` are discoverable (for example under `~/.local` or `/usr/local`;
-override with `-DLLAMA_CPP_ROOT=...`). When it is missing, CMake prints
-`Dex: llama.cpp not found - maths SLM disabled, deterministic maths only` and
-the rest of Dex works unchanged.
+```
+/usr/local/include/sherpa-onnx/c-api/c-api.h
+/usr/local/lib/libsherpa-onnx-c-api.so
+```
 
-## Models
+**3. Clone, fetch the models and build**
 
 ```sh
+git clone https://github.com/Better-Than-You/dex.git
+cd dex
 bash scripts/download-models.sh
-```
-
-Downloads into `~/.local/share/dex/models`:
-
-- `silero_vad.onnx`
-- `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` (single-shot transducer)
-- `Qwen3.5-0.8B-Q4_K_M.gguf` (maths SLM; `--skip-slm` to omit it)
-
-Use `--dir=/path/to/models` to choose another base directory. If the ASR bundle
-is missing, Dex logs the error and falls back to the stub so the UI still starts.
-A missing GGUF only disables the maths SLM.
-
-## Build & test
-
-```sh
-cmake -B build -G Ninja -DBUILD_TESTING=ON
+cmake -B build -G Ninja
 cmake --build build
-ctest --test-dir build --output-on-failure -LE live
-```
-
-`tst_live_input` (label `live`) drives the real microphone; run it directly:
-`./build/tests/tst_live_input`. The GitHub Actions `CI` workflow runs the same
-eight non-live suites on every push and pull request to `main` and `showcase`,
-plus a version-metadata check and, on `showcase`, a project-only policy check.
-
-## Versioning & releases
-
-Versions follow SemVer. `VERSION` is the single source of truth: CMake reads it
-for the project version and `dex --version`, while CI verifies that
-`CHANGELOG.md` has a matching section with `scripts/version.sh`.
-
-```sh
-bash scripts/version.sh                 # validate and print the version
-bash scripts/project-metrics.sh         # reproducible source/test metrics
-bash scripts/bump-version.sh 1.2.3      # bump VERSION + start a CHANGELOG section
-```
-
-Pushing a `v*` tag (for example `v1.0.0`) runs the `Release` workflow: it
-verifies the tag against `VERSION`, rebuilds, runs the full non-live test suite
-and publishes the GitHub release. See `docs/RELEASING.md` for the full process.
-Both `main` and `showcase` are protected branches: changes arrive through pull
-requests that pass `build-and-test`.
-
-## Run
-
-```sh
 ./build/dex
 ```
 
-In the default daemon mode the overlay stays hidden until `SHOW`/`TOGGLE` is
-received over the socket or the process is sent `SIGUSR1`. Use `--one-shot` to
-show the overlay immediately, handle one utterance and exit.
+<details>
+<summary><b>Models, and the optional maths model</b></summary>
+<br>
 
-Useful flags:
+`scripts/download-models.sh` saves these to `~/.local/share/dex/models`:
+
+| File | Purpose | Size |
+| :--- | :--- | :--- |
+| `silero_vad.onnx` | Detects when you start and stop talking | ~0.6 MB |
+| `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` | Speech recognition | ~650 MB |
+| `Qwen3.5-0.8B-Q4_K_M.gguf` | Optional maths translator | ~510 MB |
+
+Pass `--skip-slm` to leave out the maths model, or `--dir=/path` to store the
+models elsewhere (then set `model_dir` in `config.toml`).
+
+The maths model also needs [`llama.cpp`](https://github.com/ggml-org/llama.cpp)
+(`llama.h` and `libllama.so`) at build time. Point CMake at it with
+`-DLLAMA_CPP_ROOT=...` if it is not found. Without it, Dex builds and works
+normally using the deterministic maths parser.
+
+If the speech model is missing, Dex logs an error and starts in stub mode.
+
+</details>
+
+## Usage
+
+Dex runs in the background with its overlay hidden. Bind a key to toggle it:
+
+| Compositor | Example keybinding |
+| :--- | :--- |
+| Hyprland | `bind = SUPER SHIFT, D, exec, pkill -USR1 -x dex` |
+| Sway | `bindsym $mod+Shift+d exec pkill -USR1 -x dex` |
+| niri | `Mod+Shift+D { spawn "pkill" "-USR1" "-x" "dex"; }` |
+
+When a command asks for confirmation, press **Enter** to run it or **Esc** to
+cancel.
+
+### Command line
 
 ```
+dex [options]
+
 -c, --config <path>     config.toml to load
     --commands <path>   commands.toml to load
     --socket <path>     control socket (default $XDG_RUNTIME_DIR/dex.sock)
--1, --one-shot          run without the daemon lifecycle
+-1, --one-shot          show now, handle one utterance, then exit
     --no-ipc            do not start the control socket
-    --stub              use text injection instead of live audio/ASR
+    --stub              type transcripts over the socket instead of speaking
+-h, --help              show help
+-v, --version           show version
 ```
 
-When no config is found in `~/.config/dex/`, the development copy in `config/`
-is used automatically.
+<details>
+<summary><b>Control socket</b></summary>
+<br>
 
-### Compositor notes
-
-The window uses the standard `wlr-layer-shell` protocol, so no compositor-specific
-code is involved. Workspace switching is compositor-specific, so it is not in the default
-`commands.toml`. `config/commands.example.toml` has Hyprland, niri and Sway
-variants; copy yours into `~/.config/dex/commands.toml`. `when_env` activates a
-rule only while that compositor's environment variable is set.
-
-#### Hyprland layer rules (optional)
-
-Dex sets its layer-shell scope to `dex`. Disable compositor blur, shadows and
-layer animations for that scope so Hyprland does not draw a rectangular
-blur/shadow/animating surface behind the pill's rounded corners:
-
-```ini
-layerrule = noblur, dex
-layerrule = noshadow, dex
-layerrule = noanim, dex
-```
-
-Add those lines to `~/.config/hypr/hyprland.conf` (or a sourced config) and
-reload Hyprland. The rounded pill itself keeps its Material 3 surface; only the
-compositor's outer blur/shadow rectangle is removed.
-
-## Control socket
-
-Newline-delimited commands on `$XDG_RUNTIME_DIR/dex.sock`:
+Send newline-delimited commands to `$XDG_RUNTIME_DIR/dex.sock`:
 
 ```
 SHOW | HIDE | TOGGLE | CONFIRM | CANCEL | QUIT
@@ -217,93 +143,140 @@ FINAL:<text>
 SET_MODEL:parakeet|stub
 ```
 
-Examples:
+You can try Dex without a microphone (this needs `socat`):
 
 ```sh
-printf 'SET_MODEL:parakeet\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/dex.sock
 printf 'FINAL:minus 2 into l.n.e\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/dex.sock
-printf 'FINAL:search hyprland layer shell\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/dex.sock
 ```
 
-A scripted smoke test lives at
-`.opencode/skills/dex-dev/scripts/ipc-smoke.sh`.
+</details>
+
+<details>
+<summary><b>Hyprland layer rules</b></summary>
+<br>
+
+These stop Hyprland from drawing a rectangular blur or shadow behind the pill:
+
+```ini
+layerrule = noblur, dex
+layerrule = noshadow, dex
+layerrule = noanim, dex
+```
+
+</details>
+
+## Safety
+
+- **Speech stays local.** Recognition and maths run on your machine. A command
+  you ask for, such as a web search, can of course use the network.
+- **No shell by default.** Commands run directly. A rule only goes through
+  `/bin/sh -c` if you set `shell = true`.
+- **Confirm before running.** Set `confirm = true` on a rule, or
+  `confirm_by_default = true` for all of them.
+- **Know your rules.** The default `launch_app` rule starts any program whose
+  name you say. Remove it or add `confirm = true` if you want to be stricter.
+
+## How it works
+
+```mermaid
+flowchart LR
+    mic([🎙️ Microphone]) --> vad[Silero VAD] --> asr[Parakeet ASR]
+    asr --> router{Command rule?}
+    router -->|yes| action([🚀 Run action])
+    router -->|no| gate{Maths?}
+    gate -->|yes| maths[Maths engine] --> clip([📋 Clipboard])
+    gate -->|no| none([Ignore])
+```
+
+1. Audio is captured at 16 kHz and passed through a lock-free ring buffer.
+2. Silero VAD finds the end of your sentence.
+3. Parakeet transcribes the whole sentence in one pass.
+4. Your command rules are checked first.
+5. Otherwise, maths is evaluated or differentiated. The optional model may
+   rewrite noisy speech first, and any failure falls back to the parser.
+
+The core is C++20 and the interface is a thin QML view. Read more in
+[Architecture](docs/ARCHITECTURE.md), [Engine spec](docs/SPEC_ENGINE.md) and
+[UI spec](docs/UI_M3_SPEC.md).
 
 ## Configuration
 
-`config/config.toml` documents the defaults:
+Dex reads `~/.config/dex/config.toml` and `~/.config/dex/commands.toml`. If they
+do not exist, it uses the copies in [`config/`](config/).
 
-- `[general]` — `daemon`, `confirm_by_default`, `auto_hide_ms`
-- `[asr]` — `provider` (`sherpa`/`stub`), `model_dir`, `vad_model`,
-  `threads`, `silence_timeout_ms`, `vad_threshold`
-- `[math_slm]` — `enabled`, `model_path`, `threads`, `idle_unload_sec`
-  (0 keeps the model resident; otherwise it is freed after that many seconds)
-- `[ui]` — `anchor`, `margin_top`, `width`
+A command is a pattern and an action:
 
-`config/commands.toml` ships only generic rules that work on any Wayland
-desktop: web search, open browser, open file manager, and `open|launch <app>`.
-Add your own, or copy ready-made ones (YouTube, terminal, workspace switching)
-from `config/commands.example.toml`, which is never loaded. Rules are ordered and
-the first match wins, so keep specific rules above `launch_app`. Patterns are Qt regular
-expressions with named capture groups; `%{name}` placeholders are substituted
-into `exec`/`args`; `$HOME` expands to your home directory (no shell involved).
-URL rules percent-encode captured slots before substitution.
-A rule may set `confirm = true` to force the confirmation gate; `shell = true`
-opts a rule into `/bin/sh -c` execution (never enabled by default).
-
-## Layout
-
-```
-src/core/      Config, AppController, IpcServer
-src/engine/    TextNormalizer, MathEvaluator, SymbolicDifferentiator,
-               LlamaMathTranslator, RuleRouter, ActionDispatcher, CommandEngine
-src/provider/  ITranscriptProvider, StubTranscriptProvider, AudioCapture,
-               SpscRingBuffer, ModelLayout, SherpaTranscriptProvider, ProviderFactory
-qml/           Main.qml, Theme.qml, components/
-tests/         QtTest suites (normalizer, maths, router, config, engine, IPC,
-               provider, audio, live input)
-cmake/         FindSherpaOnnx.cmake, FindLlamaCpp.cmake
-scripts/       download-models.sh
+```toml
+[[commands]]
+name = "youtube_search"
+patterns = ["^youtube (?<query>.+)$"]
+type = "url"
+exec = "$BROWSER"
+args = ["https://www.youtube.com/results?search_query=%{query}"]
 ```
 
-## ASR details
+Rules are checked top to bottom and the first match wins, so keep them above the
+generic `launch_app` rule. [`commands.example.toml`](config/commands.example.toml)
+has ready-made rules for YouTube, a terminal and workspace switching on Hyprland,
+niri and Sway.
 
-- Capture: 16 kHz mono `float` (falls back to `int16` if the device requires
-  it), pushed into a lock-free SPSC ring buffer.
-- VAD: Silero (`silero_vad.onnx`) with a configurable threshold and silence
-  timeout. ~600 ms of pre-roll is kept so the first phoneme is not clipped.
-- Recognition: single-shot NVIDIA Parakeet TDT 0.6B v2 INT8 on a dedicated
-  `dex-asr` thread. No simulated streaming or intermediate partial decodes;
-  SherpaOnnx offline recognizer runs once per complete VAD segment
-  (`utteranceFinalized`). The UI shows "Listening..." with the live RMS pulse.
-- Memory & Tensor Optimization: final audio buffers are zero-padded to fixed
-  discrete buckets (32000, 64000, 128000, 240000 samples) so ONNX Runtime reuses
-  tensor shapes without arena bloat. Under glibc, `mallopt(M_ARENA_MAX, 2)` and
-  `mallopt(M_MMAP_THRESHOLD, 32 * 1024)` are applied at startup.
+<details>
+<summary><b>Rule fields and settings</b></summary>
+<br>
 
-## Maths pipeline
+| Rule field | Meaning |
+| :--- | :--- |
+| `name` | Unique id |
+| `patterns` | Qt regular expressions with named capture groups |
+| `type` | `exec` (default) or `url`, which percent-encodes captured text |
+| `exec`, `args` | Program and arguments; `%{name}` inserts a capture, `$HOME` your home folder |
+| `confirm` | Overrides `confirm_by_default` |
+| `when_env` | Rule is active only while this environment variable is set |
+| `shell` | Run through `/bin/sh -c` (off by default) |
 
-- Router first: `commands.toml` matches dispatch on the deterministic fast path;
-  the SLM is never consulted for a desktop command.
-- Deterministic maths: `TextNormalizer` → `MathEvaluator` (scalars, vectors,
-  `sigmoid`/`sigma`, `relu`, `exp`, `softmax`) or `SymbolicDifferentiator`
-  (`0.5*(y_hat-y)^2` wrt `y_hat` → `y_hat - y`).
-- Noisy maths/calculus only: the LLM translates the transcript into one JSON
-  command (`{"mode":"eval|diff",...}`), constrained by a GBNF grammar. The
-  model loads on the first such query and is freed after `idle_unload_sec`.
-- Any failure (no build support, no GGUF, bad JSON, unusable expression) falls
-  back to the deterministic path.
-- Debug the SLM with `QT_LOGGING_RULES='dex.slm.debug=true'`.
+| `config.toml` section | Keys |
+| :--- | :--- |
+| `[general]` | `daemon`, `confirm_by_default`, `auto_hide_ms` |
+| `[asr]` | `provider`, `model_dir`, `vad_model`, `threads`, `silence_timeout_ms`, `vad_threshold` |
+| `[math_slm]` | `enabled`, `model_path`, `threads`, `idle_unload_sec` |
+| `[ui]` | `anchor`, `margin_top`, `width` |
 
-## Current scope
+</details>
 
-- Single-shot ASR: Silero VAD closes the utterance, then Parakeet decodes it
-  once. There are no streaming partial transcripts; while you speak the pill
-  shows `"Listening…"` with the live RMS pulse.
-- No microphone capture in stub mode; no network calls at all.
-- Desktop intent parsing, routing, ordinary maths and differentiation are
-  deterministic.
-- The optional maths/calculus SLM only rewrites noisy maths/calculus speech; it
-  never handles desktop commands and every failure falls back to the
-  deterministic path.
-- ASR is behind `ITranscriptProvider`; the stub and sherpa backends are
-  interchangeable.
+## Contributing
+
+`main` and `showcase` are protected: changes arrive as pull requests that pass
+`build-and-test`.
+
+```sh
+cmake -B build -G Ninja -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build --output-on-failure -LE live
+```
+
+`./build/tests/tst_live_input` uses the real microphone, so it is run by hand.
+See [Testing](docs/TESTING.md) and [Releasing](docs/RELEASING.md).
+
+<details>
+<summary><b>Project layout and metrics</b></summary>
+<br>
+
+```
+src/core/       config, app state, control socket
+src/engine/     text normalising, routing, maths, calculus
+src/provider/   audio capture, VAD, speech recognition
+qml/            overlay interface
+tests/          QtTest suites
+```
+
+| Metric (v1.0.0 plus unreleased changes) | Value |
+| :--- | :--- |
+| C++ source | 33 files, 5,065 lines |
+| QML | 663 lines |
+| Tests | 9 suites, 1,450 lines |
+
+Regenerate with `bash scripts/project-metrics.sh`. Versions follow SemVer, with
+[`VERSION`](VERSION) as the source of truth and changes listed in the
+[changelog](CHANGELOG.md).
+
+</details>
