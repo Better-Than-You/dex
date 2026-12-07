@@ -27,6 +27,7 @@ set_tests_properties(tst_live_input PROPERTIES
 
 target_compile_definitions(tst_router PRIVATE
     DEX_COMMANDS_TOML="${CMAKE_SOURCE_DIR}/config/commands.toml"
+    DEX_COMMANDS_EXAMPLE_TOML="${CMAKE_SOURCE_DIR}/config/commands.example.toml"
 )
 target_compile_definitions(tst_config PRIVATE
     DEX_CONFIG_TOML="${CMAKE_SOURCE_DIR}/config/config.toml"

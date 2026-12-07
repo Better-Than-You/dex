@@ -1,3 +1,19 @@
+# Dex command rules. Evaluated top to bottom; the first match wins.
+#
+# This file ships only generic commands that work on any Wayland desktop.
+# Add your own below. Ready-made extras (YouTube, terminal, per-compositor
+# workspace switching) live in commands.example.toml: copy what you want.
+#
+# Rule fields:
+#   name      unique id
+#   patterns  list of Qt regular expressions with named capture groups
+#   type      "exec" (default) or "url" (captured slots are percent-encoded)
+#   exec      program; `$BROWSER` resolves to your browser, else xdg-open
+#   args      list; `%{name}` inserts a capture group, `$HOME` your home dir
+#   confirm   true/false overrides general.confirm_by_default
+#   when_env  only active while this environment variable is set
+#   shell     true runs through /bin/sh -c (off by default; be careful)
+
 [[commands]]
 name = "web_search"
 patterns = [
@@ -9,49 +25,28 @@ type = "url"
 exec = "$BROWSER"
 args = ["https://google.com/?q=%{query}"]
 
+# "open browser" must come before launch_app, which would otherwise try to run
+# a program called `browser`.
 [[commands]]
-name = "youtube_search"
-patterns = ["^youtube (?<query>.+)$", "^play (?<query>.+) on youtube$"]
+name = "open_browser"
+patterns = ["^(?:open|launch|start) (?:the |my )?(?:web )?browser$"]
 type = "exec"
-exec = "brave-origin"
-args = [
-  "--profile-directory=Default",
-  "https://www.youtube.com/results?search_query=%{query}",
-]
+exec = "$BROWSER"
+args = ["about:blank"]
 
+[[commands]]
+name = "open_files"
+patterns = [
+  "^(?:open|launch|start) (?:the |my )?(?:file manager|file explorer|files|home folder|home)$",
+]
+type = "exec"
+exec = "xdg-open"
+args = ["$HOME"]
+
+# Launch any program by name: "open kitty", "launch firefox".
 [[commands]]
 name = "launch_app"
 patterns = ["^(?:open|launch|start) (?<app>[a-z0-9._-]+)$"]
 type = "exec"
 exec = "%{app}"
 args = []
-
-# Workspace switching differs per Wayland compositor. `when_env` activates a
-# rule only while that environment variable is set, so the right variant is
-# picked automatically. Delete the ones you do not use.
-[[commands]]
-name = "workspace_hyprland"
-when_env = "HYPRLAND_INSTANCE_SIGNATURE"
-patterns = ["^(?:switch to |go to )?workspace (?<num>[1-9]|10)$"]
-type = "exec"
-exec = "hyprctl"
-args = ["dispatch", "workspace", "%{num}"]
-confirm = false
-
-[[commands]]
-name = "workspace_niri"
-when_env = "NIRI_SOCKET"
-patterns = ["^(?:switch to |go to )?workspace (?<num>[1-9]|10)$"]
-type = "exec"
-exec = "niri"
-args = ["msg", "action", "focus-workspace", "%{num}"]
-confirm = false
-
-[[commands]]
-name = "workspace_sway"
-when_env = "SWAYSOCK"
-patterns = ["^(?:switch to |go to )?workspace (?<num>[1-9]|10)$"]
-type = "exec"
-exec = "swaymsg"
-args = ["workspace", "number", "%{num}"]
-confirm = false

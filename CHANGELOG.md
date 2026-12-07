@@ -6,6 +6,15 @@ All notable changes to Dex are documented in this file. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Default `commands.toml` now ships only compositor-independent rules (web
+  search, open browser, open file manager, launch app). Personal and
+  compositor-specific rules moved to `commands.example.toml`.
+- Workspace switching works on Hyprland, niri and Sway via the new `when_env`
+  rule field.
+- Command `args` expand `$HOME` without a shell.
+
 ## [1.0.0] - 2026-11-20
 
 ### Added

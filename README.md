@@ -185,9 +185,10 @@ is used automatically.
 ### Compositor notes
 
 The window uses the standard `wlr-layer-shell` protocol, so no compositor-specific
-code is involved. The `workspace N` voice command ships one rule per compositor
-(`workspace_hyprland`, `workspace_niri`, `workspace_sway`); `when_env` in
-`commands.toml` activates the one whose compositor is running.
+code is involved. Workspace switching is compositor-specific, so it is not in the default
+`commands.toml`. `config/commands.example.toml` has Hyprland, niri and Sway
+variants; copy yours into `~/.config/dex/commands.toml`. `when_env` activates a
+rule only while that compositor's environment variable is set.
 
 #### Hyprland layer rules (optional)
 
@@ -238,9 +239,14 @@ A scripted smoke test lives at
   (0 keeps the model resident; otherwise it is freed after that many seconds)
 - `[ui]` — `anchor`, `margin_top`, `width`
 
-`config/commands.toml` contains ordered rules. Patterns are Qt regular
+`config/commands.toml` ships only generic rules that work on any Wayland
+desktop: web search, open browser, open file manager, and `open|launch <app>`.
+Add your own, or copy ready-made ones (YouTube, terminal, workspace switching)
+from `config/commands.example.toml`, which is never loaded. Rules are ordered and
+the first match wins, so keep specific rules above `launch_app`. Patterns are Qt regular
 expressions with named capture groups; `%{name}` placeholders are substituted
-into `exec`/`args`. URL rules percent-encode captured slots before substitution.
+into `exec`/`args`; `$HOME` expands to your home directory (no shell involved).
+URL rules percent-encode captured slots before substitution.
 A rule may set `confirm = true` to force the confirmation gate; `shell = true`
 opts a rule into `/bin/sh -c` execution (never enabled by default).
 

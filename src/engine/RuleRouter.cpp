@@ -1,5 +1,6 @@
 #include "engine/RuleRouter.hpp"
 
+#include <QDir>
 #include <QFile>
 #include <QProcess>
 #include <QRegularExpression>
@@ -21,11 +22,20 @@ QString stringValue(const Node &node)
     return {};
 }
 
+/// Expands `$HOME` in exec/args. Deliberately not a shell: no other variables.
+QString expandHome(QString text)
+{
+    return text.replace(QStringLiteral("$HOME"), QDir::homePath());
+}
+
 QString labelForRule(const QString &name)
 {
     static const QHash<QString, QString> labels = {
         {QStringLiteral("web_search"), QStringLiteral("Search")},
         {QStringLiteral("youtube_search"), QStringLiteral("YouTube")},
+        {QStringLiteral("open_browser"), QStringLiteral("Browser")},
+        {QStringLiteral("open_files"), QStringLiteral("Files")},
+        {QStringLiteral("open_terminal"), QStringLiteral("Terminal")},
         {QStringLiteral("launch_app"), QStringLiteral("Launch")},
         {QStringLiteral("workspace_hyprland"), QStringLiteral("Workspace")},
         {QStringLiteral("workspace_niri"), QStringLiteral("Workspace")},
@@ -186,7 +196,8 @@ std::optional<RouteResult> RuleRouter::route(const QString &text, bool confirmBy
             const QString execTemplate = substitute(rule.exec, captures, encode);
             QStringList arguments;
             for (const QString &arg : rule.args)
-                arguments.append(substitute(arg, captures, encode));
+                arguments.append(rule.shell ? substitute(arg, captures, encode)
+                                                : expandHome(substitute(arg, captures, encode)));
 
             if (rule.shell) {
                 // Explicitly opted-in shell execution.

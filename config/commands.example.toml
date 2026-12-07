@@ -1,0 +1,50 @@
+# Optional extra rules for Dex. This file is NOT loaded.
+# Copy the blocks you want into your commands.toml
+# (~/.config/dex/commands.toml). Order matters: first match wins, so keep
+# specific rules above the generic `launch_app` rule.
+
+# --- YouTube search in your default browser ---------------------------------
+[[commands]]
+name = "youtube_search"
+patterns = ["^youtube (?<query>.+)$", "^play (?<query>.+) on youtube$"]
+type = "url"
+exec = "$BROWSER"
+args = ["https://www.youtube.com/results?search_query=%{query}"]
+
+# --- Terminal (change `kitty` to your terminal) -----------------------------
+[[commands]]
+name = "open_terminal"
+patterns = ["^(?:open|launch|start) (?:the |my )?terminal$"]
+type = "exec"
+exec = "kitty"
+args = []
+
+# --- Workspace switching: one variant per compositor ------------------------
+# `when_env` activates a rule only while that variable is set, so you can keep
+# all three and the right one is picked automatically.
+[[commands]]
+name = "workspace_hyprland"
+when_env = "HYPRLAND_INSTANCE_SIGNATURE"
+patterns = ["^(?:switch to |go to )?workspace (?<num>[1-9]|10)$"]
+type = "exec"
+exec = "hyprctl"
+args = ["dispatch", "workspace", "%{num}"]
+confirm = false
+
+[[commands]]
+name = "workspace_niri"
+when_env = "NIRI_SOCKET"
+patterns = ["^(?:switch to |go to )?workspace (?<num>[1-9]|10)$"]
+type = "exec"
+exec = "niri"
+args = ["msg", "action", "focus-workspace", "%{num}"]
+confirm = false
+
+[[commands]]
+name = "workspace_sway"
+when_env = "SWAYSOCK"
+patterns = ["^(?:switch to |go to )?workspace (?<num>[1-9]|10)$"]
+type = "exec"
+exec = "swaymsg"
+args = ["workspace", "number", "%{num}"]
+confirm = false
