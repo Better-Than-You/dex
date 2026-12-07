@@ -18,6 +18,10 @@ struct CommandRule {
     QStringList args;
     std::optional<bool> confirm;
     bool shell = false;
+    /// Optional: the rule is only active while this environment variable is
+    /// set and non-empty (e.g. `NIRI_SOCKET`). Lets one commands.toml carry
+    /// per-compositor variants of the same spoken command.
+    QString whenEnv;
 };
 
 struct RouteResult {

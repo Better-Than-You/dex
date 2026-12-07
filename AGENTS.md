@@ -1,6 +1,6 @@
 # Dex — Agent Context & Coding Rules
 
-**Dex** is a local, offline voice command launcher for Arch Linux / Hyprland.
+**Dex** is a local, offline voice command launcher for Arch Linux / Wayland (any compositor with wlr-layer-shell: Hyprland, niri, Sway, river, KDE).
 - **Stack:** C++20, Qt6 (`Core`, `Gui`, `Qml`, `Quick`, `QuickControls2`, `Multimedia`, `Network`, `Test`), `layer-shell-qt`, `toml++`, `sherpa-onnx` (C API) + Silero VAD, optional `llama.cpp` (C API).
 - **Design System:** Material Design 3 (M3) dark tonal palette, pill geometry, subtle elevation, clean spring motion.
 - **Hard Constraint:** no cloud services and no chat-style LLM in the command path. Intent parsing, math normalization, evaluation and command routing are deterministic. The optional 0.8B SLM only rewrites noisy maths/calculus speech into a JSON command, on demand.

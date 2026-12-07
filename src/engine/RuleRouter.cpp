@@ -27,7 +27,9 @@ QString labelForRule(const QString &name)
         {QStringLiteral("web_search"), QStringLiteral("Search")},
         {QStringLiteral("youtube_search"), QStringLiteral("YouTube")},
         {QStringLiteral("launch_app"), QStringLiteral("Launch")},
-        {QStringLiteral("hypr_workspace"), QStringLiteral("Workspace")},
+        {QStringLiteral("workspace_hyprland"), QStringLiteral("Workspace")},
+        {QStringLiteral("workspace_niri"), QStringLiteral("Workspace")},
+        {QStringLiteral("workspace_sway"), QStringLiteral("Workspace")},
     };
     return labels.value(name, name);
 }
@@ -76,6 +78,7 @@ bool parseRule(const toml::table &table, CommandRule &rule, QString *error)
     if (auto confirm = table["confirm"].value<bool>())
         rule.confirm = *confirm;
     rule.shell = table["shell"].value_or(false);
+    rule.whenEnv = stringValue(table["when_env"]);
 
     for (const QString &pattern : rule.patterns) {
         const QRegularExpression expression(pattern);
@@ -150,6 +153,9 @@ std::optional<RouteResult> RuleRouter::route(const QString &text, bool confirmBy
 {
     for (int index = 0; index < m_rules.size(); ++index) {
         const CommandRule &rule = m_rules.at(index);
+
+        if (!rule.whenEnv.isEmpty() && qEnvironmentVariable(rule.whenEnv.toUtf8().constData()).isEmpty())
+            continue;
 
         for (const QString &pattern : rule.patterns) {
             const QRegularExpression expression(pattern);

@@ -121,7 +121,7 @@ int main(int argc, char *argv[])
 
     QCommandLineParser parser;
     parser.setApplicationDescription(
-        QStringLiteral("Offline, deterministic voice command launcher for Hyprland."));
+        QStringLiteral("Offline, deterministic voice command launcher for Wayland compositors."));
     parser.addHelpOption();
     parser.addVersionOption();
 

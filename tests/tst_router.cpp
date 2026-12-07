@@ -13,7 +13,8 @@ private slots:
     void webSearch();
     void youtubeSearch();
     void launchApp();
-    void workspace();
+    void workspacePerCompositor();
+    void workspaceNeedsCompositor();
     void confirmationDefault();
     void unknownCommand();
     void browserResolution();
@@ -27,7 +28,7 @@ void TestRouter::initTestCase()
 {
     QString error;
     QVERIFY2(m_router.load(QStringLiteral(DEX_COMMANDS_TOML), &error), qPrintable(error));
-    QCOMPARE(m_router.rules().size(), 4);
+    QCOMPARE(m_router.rules().size(), 6);
 }
 
 void TestRouter::webSearch()
@@ -68,21 +69,83 @@ void TestRouter::launchApp()
     QVERIFY(route->args.isEmpty());
 }
 
-void TestRouter::workspace()
-{
-    const auto route = m_router.route(QStringLiteral("workspace 4"), true);
-    QVERIFY(route.has_value());
-    QCOMPARE(route->ruleName, QStringLiteral("hypr_workspace"));
-    QCOMPARE(route->program, QStringLiteral("hyprctl"));
-    QCOMPARE(route->args, (QStringList{QStringLiteral("dispatch"),
-                                       QStringLiteral("workspace"),
-                                       QStringLiteral("4")}));
-    // Explicit `confirm = false` wins over confirm_by_default = true.
-    QVERIFY(!route->confirm);
+namespace {
+/// Sets or clears an environment variable for one scope, then restores it.
+struct EnvGuard {
+    QByteArray name;
+    QByteArray previous;
+    bool hadValue;
+    EnvGuard(const char *n, const char *value) : name(n), previous(qgetenv(n)), hadValue(qEnvironmentVariableIsSet(n))
+    {
+        if (value)
+            qputenv(n, value);
+        else
+            qunsetenv(n);
+    }
+    ~EnvGuard()
+    {
+        if (hadValue)
+            qputenv(name.constData(), previous);
+        else
+            qunsetenv(name.constData());
+    }
+};
+} // namespace
 
-    const auto switchTo = m_router.route(QStringLiteral("switch to workspace 10"), false);
-    QVERIFY(switchTo.has_value());
-    QCOMPARE(switchTo->args.value(2), QStringLiteral("10"));
+void TestRouter::workspacePerCompositor()
+{
+    // Only one compositor is "running" at a time.
+    EnvGuard noHypr("HYPRLAND_INSTANCE_SIGNATURE", nullptr);
+    EnvGuard noNiri("NIRI_SOCKET", nullptr);
+    EnvGuard noSway("SWAYSOCK", nullptr);
+
+    {
+        EnvGuard hypr("HYPRLAND_INSTANCE_SIGNATURE", "test");
+        const auto route = m_router.route(QStringLiteral("workspace 4"), true);
+        QVERIFY(route.has_value());
+        QCOMPARE(route->ruleName, QStringLiteral("workspace_hyprland"));
+        QCOMPARE(route->program, QStringLiteral("hyprctl"));
+        QCOMPARE(route->args, (QStringList{QStringLiteral("dispatch"),
+                                           QStringLiteral("workspace"),
+                                           QStringLiteral("4")}));
+        QCOMPARE(route->label, QStringLiteral("Workspace"));
+        // Explicit `confirm = false` wins over confirm_by_default = true.
+        QVERIFY(!route->confirm);
+
+        const auto switchTo = m_router.route(QStringLiteral("switch to workspace 10"), false);
+        QVERIFY(switchTo.has_value());
+        QCOMPARE(switchTo->args.value(2), QStringLiteral("10"));
+    }
+    {
+        EnvGuard niri("NIRI_SOCKET", "/tmp/niri.sock");
+        const auto route = m_router.route(QStringLiteral("workspace 2"), false);
+        QVERIFY(route.has_value());
+        QCOMPARE(route->ruleName, QStringLiteral("workspace_niri"));
+        QCOMPARE(route->program, QStringLiteral("niri"));
+        QCOMPARE(route->args, (QStringList{QStringLiteral("msg"),
+                                           QStringLiteral("action"),
+                                           QStringLiteral("focus-workspace"),
+                                           QStringLiteral("2")}));
+    }
+    {
+        EnvGuard sway("SWAYSOCK", "/tmp/sway.sock");
+        const auto route = m_router.route(QStringLiteral("go to workspace 3"), false);
+        QVERIFY(route.has_value());
+        QCOMPARE(route->ruleName, QStringLiteral("workspace_sway"));
+        QCOMPARE(route->program, QStringLiteral("swaymsg"));
+        QCOMPARE(route->args, (QStringList{QStringLiteral("workspace"),
+                                           QStringLiteral("number"),
+                                           QStringLiteral("3")}));
+    }
+}
+
+void TestRouter::workspaceNeedsCompositor()
+{
+    EnvGuard noHypr("HYPRLAND_INSTANCE_SIGNATURE", nullptr);
+    EnvGuard noNiri("NIRI_SOCKET", nullptr);
+    EnvGuard noSway("SWAYSOCK", nullptr);
+    // No known compositor: the workspace rules stay inactive.
+    QVERIFY(!m_router.route(QStringLiteral("workspace 4"), false).has_value());
 }
 
 void TestRouter::confirmationDefault()

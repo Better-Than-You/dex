@@ -1,7 +1,8 @@
 # Dex
 
 Dex is an offline, deterministic voice command launcher for Arch Linux and
-Hyprland. It renders a floating Material Design 3 pill above the desktop,
+Wayland compositors that support layer-shell (Hyprland, niri, Sway, river, KDE
+Plasma). GNOME does not. It renders a floating Material Design 3 pill above the desktop,
 captures 16 kHz mono speech locally, and turns finalised utterances into either
 a maths result (copied to the clipboard) or a configured command. No audio or
 text ever leaves the machine.
@@ -181,7 +182,14 @@ Useful flags:
 When no config is found in `~/.config/dex/`, the development copy in `config/`
 is used automatically.
 
-### Hyprland layer rules
+### Compositor notes
+
+The window uses the standard `wlr-layer-shell` protocol, so no compositor-specific
+code is involved. The `workspace N` voice command ships one rule per compositor
+(`workspace_hyprland`, `workspace_niri`, `workspace_sway`); `when_env` in
+`commands.toml` activates the one whose compositor is running.
+
+#### Hyprland layer rules (optional)
 
 Dex sets its layer-shell scope to `dex`. Disable compositor blur, shadows and
 layer animations for that scope so Hyprland does not draw a rectangular

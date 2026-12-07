@@ -26,10 +26,32 @@ type = "exec"
 exec = "%{app}"
 args = []
 
+# Workspace switching differs per Wayland compositor. `when_env` activates a
+# rule only while that environment variable is set, so the right variant is
+# picked automatically. Delete the ones you do not use.
 [[commands]]
-name = "hypr_workspace"
+name = "workspace_hyprland"
+when_env = "HYPRLAND_INSTANCE_SIGNATURE"
 patterns = ["^(?:switch to |go to )?workspace (?<num>[1-9]|10)$"]
 type = "exec"
 exec = "hyprctl"
 args = ["dispatch", "workspace", "%{num}"]
+confirm = false
+
+[[commands]]
+name = "workspace_niri"
+when_env = "NIRI_SOCKET"
+patterns = ["^(?:switch to |go to )?workspace (?<num>[1-9]|10)$"]
+type = "exec"
+exec = "niri"
+args = ["msg", "action", "focus-workspace", "%{num}"]
+confirm = false
+
+[[commands]]
+name = "workspace_sway"
+when_env = "SWAYSOCK"
+patterns = ["^(?:switch to |go to )?workspace (?<num>[1-9]|10)$"]
+type = "exec"
+exec = "swaymsg"
+args = ["workspace", "number", "%{num}"]
 confirm = false
