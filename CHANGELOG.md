@@ -15,6 +15,10 @@ All notable changes to Dex are documented in this file. The format follows
   rule field.
 - Command `args` expand `$HOME` without a shell.
 
+### Fixed
+
+- Web search opens Google's results page instead of its home page.
+
 ## [1.0.0] - 2026-11-20
 
 ### Added
