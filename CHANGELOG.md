@@ -18,6 +18,8 @@ All notable changes to Dex are documented in this file. The format follows
 ### Fixed
 
 - Web search opens Google's results page instead of its home page.
+- The terminal no longer fills with FFmpeg, VDPAU and model-loading noise, or
+  with output from the apps Dex launches.
 
 ## [1.0.0] - 2026-11-20
 

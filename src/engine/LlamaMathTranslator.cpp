@@ -25,7 +25,8 @@ constexpr int MaxGeneratedTokens = 96;
 #if defined(DEX_HAVE_LLAMA)
 void quietLlamaLog(ggml_log_level level, const char *text, void *)
 {
-    if (level >= GGML_LOG_LEVEL_ERROR)
+    // Not `>=`: CONT sorts above ERROR and carries the model-loading dots.
+    if (level == GGML_LOG_LEVEL_ERROR)
         std::fputs(text, stderr);
 }
 
