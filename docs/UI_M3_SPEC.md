@@ -3,7 +3,9 @@
 ## 1. Layer-Shell Window Configuration
 Configure `LayerShellQt::Window::get(window)` on the root `QQuickWindow`:
 - **Layer:** `LayerShellQt::Window::LayerOverlay`
-- **Anchors:** `AnchorTop` (centered horizontally, `margins.top = config.ui.margin_top`)
+- **Anchors:** `AnchorBottom` by default, `AnchorTop` when `[ui] anchor = "top"`
+  (centered horizontally, margin on that edge = `config.ui.margin`; the old
+  `margin_top` key is still read)
 - **Exclusive Zone:** `-1`
 - **Keyboard Interactivity:**
   - `KeyboardInteractivityNone` during passive listening / status feedback (never steals focus).
@@ -26,40 +28,38 @@ The `dex` scope must match `layer->setScope("dex")` in `src/main.cpp`. The rules
 remove only the compositor's outer rectangle; the Material 3 card keeps its own
 surface colour and outline.
 
-## 2. Material Design 3 Tokens (`qml/Theme.qml`)
-`pragma Singleton` `QtObject` with dark M3 tonal palette (compatible with Caelestia dark surfaces):
-- `surfaceContainerHigh`: `"#1E1F25"`
-- `surfaceContainerHighest`: `"#282A31"`
-- `onSurface`: `"#E2E2E9"`
-- `onSurfaceVariant`: `"#C4C6D0"`
-- `primary`: `"#ADC6FF"`
-- `onPrimary`: `"#102F60"`
-- `secondaryContainer`: `"#3E4759"`
-- `onSecondaryContainer`: `"#DBE2F9"`
-- `tertiaryContainer`: `"#573E5C"`
-- `onTertiaryContainer`: `"#FAD8FD"`
-- `error`: `"#FFB4AB"`
-- `outlineVariant`: `"#44474E"`
-- Shape tokens: `radiusPill: 28`, `radiusCard: 20`, `radiusChip: 12`
+## 2. Tokens (`qml/Theme.qml`)
+`pragma Singleton` `QtObject` with two palettes behind one set of token names,
+chosen by `[ui] theme`:
+- `blue` (default): Material Design 3 dark tonal palette (`primary` `#ADC6FF`,
+  `surfaceContainerHigh` `#1E1F25`).
+- `terracotta`: warm dark field (`primary` `#E2885A`, `surfaceContainerHigh`
+  `#231B15`).
+Pill-specific tokens: `pillSurface`, `pillBorder`, `pillHighlight`,
+`pillShadow`, `barQuiet`. Motion: `durationFast` 120, `durationMedium` 220,
+`durationSlow` 320, `durationMorph` 420 ms.
 
-## 3. QML Visual States
-- **Listening:** Pill container (`radiusPill`), `"Listening…"` title, and a
-  primary dot whose size/opacity follows `AppController.audioLevel` (plus a
-  soft halo). Single-shot ASR produces no partial text, so the title stays
-  `"Listening…"` while the user speaks. In stub mode the detail line explains
-  how to inject `FINAL:<text>`.
-- **Processing:** Same pill with `"Working…"` and a `BusyIndicator`; the
-  finalized transcript appears as the detail line.
-- **CommandExecuted:** Executed pill (`secondaryContainer` check icon, e.g.
-  `Search • arch linux`) with a `"Done"` detail line.
-- **MathResult:** Expression subtitle (`contentSurfaceVariant`) + large tabular
-  result (`24px`, `Font.DemiBold`, `contentSurface`) + `"Copied"` badge
-  (`tertiaryContainer`).
-- **Confirming:** Rounded card with `?` icon (`primaryContainer`), command
-  preview, M3 `Cancel Esc` outlined button and `Run Enter` filled `primary`
-  button.
-- **Error:** Error pill with the `errorContainer` icon well, status title and
-  the provider error as detail.
+## 3. The capsule
+One `pill` item in `Main.qml` draws every state. Its width, height and corner
+radius animate (OutBack) between states; each state's content is a
+`PillLayer` that fades and lifts in. The window keeps the last visible state
+while the pill animates out, so hiding never flashes the waveform.
+- **Enter/exit:** slides 26 px from the anchored edge, fades and scales
+  0.94 → 1. Keep `layerrule = noanim, dex` so the compositor does not add its own.
+- **Listening:** `Waveform.qml` only, no text, icon or timer. Every 52 ms the
+  live `audioLevel` is pushed on the right and older samples scroll left.
+  Bar height = gained level × sin^0.8 centre weight × per-sample jitter;
+  below the silence floor bars clamp to 4 px dots in `barQuiet`. The shadow
+  takes the accent colour and breathes with the level.
+- **Processing:** bars collapse to dots and a ripple runs across them.
+- **MathResult:** only the final result (mono, `fontLarge`), a `Copied` chip
+  that pops in, a copy button when not yet copied and a close button.
+- **CommandExecuted:** check mark that draws itself in, plus
+  `Title · detail`.
+- **Confirming:** the pill grows upward into a card (`radiusCard`) with
+  `Run <title>?`, the detail, `Cancel Esc` and a filled `Run Enter`.
+- **Error:** `errorContainer` alert well, title and up to two lines of detail.
+- Icons come from `Glyph.qml` (vector paths), not an icon font.
 
 > QML parses `on<Capital>` identifiers as signal handlers, so the M3
 > `onSurface` / `onPrimary` / ... tokens are exposed in `Theme.qml` with a

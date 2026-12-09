@@ -42,7 +42,9 @@ class AppController : public QObject
     Q_PROPERTY(bool overlayVisible READ overlayVisible NOTIFY overlayVisibleChanged)
     Q_PROPERTY(bool daemonMode READ daemonMode CONSTANT)
     Q_PROPERTY(int windowWidth READ windowWidth CONSTANT)
-    Q_PROPERTY(int marginTop READ marginTop CONSTANT)
+    Q_PROPERTY(int margin READ margin CONSTANT)
+    Q_PROPERTY(bool anchorBottom READ anchorBottom CONSTANT)
+    Q_PROPERTY(QString uiTheme READ uiTheme CONSTANT)
     Q_PROPERTY(int autoHideMs READ autoHideMs CONSTANT)
     Q_PROPERTY(qreal audioLevel READ audioLevel NOTIFY audioLevelChanged)
     Q_PROPERTY(QString modelProfile READ modelProfile NOTIFY modelProfileChanged)
@@ -81,7 +83,9 @@ public:
     bool overlayVisible() const { return m_overlayVisible; }
     bool daemonMode() const { return m_config.general.daemon; }
     int windowWidth() const { return m_config.ui.width; }
-    int marginTop() const { return m_config.ui.marginTop; }
+    int margin() const { return m_config.ui.margin; }
+    bool anchorBottom() const { return m_config.ui.anchor != QLatin1String("top"); }
+    QString uiTheme() const { return m_config.ui.theme; }
     int autoHideMs() const { return m_config.general.autoHideMs; }
     qreal audioLevel() const { return m_audioLevel; }
     QString modelProfile() const { return m_modelProfile; }

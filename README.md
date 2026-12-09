@@ -45,7 +45,7 @@ Add your own commands in [one TOML file](#configuration).
 | ⚡ **Rules first** | Desktop commands are plain regex matches, with no language model involved |
 | 🧮 **Real maths** | Scalars, vectors, `softmax`, `sigmoid`, `relu` and symbolic derivatives |
 | 🧠 **Optional small model** | Cleans up noisy maths speech, loads on demand and unloads when idle |
-| 🎨 **Material Design 3** | A floating pill that pulses with your voice |
+| 🎨 **Voice capsule** | A pill that rises from the bottom of the screen, draws your voice as a scrolling waveform and turns into the result |
 | 🪟 **Layer-shell native** | Hyprland, niri, Sway, river and KDE Plasma (not GNOME) |
 
 ## Install
@@ -239,7 +239,7 @@ niri and Sway.
 | `[general]` | `daemon`, `confirm_by_default`, `auto_hide_ms` |
 | `[asr]` | `provider`, `model_dir`, `vad_model`, `threads`, `silence_timeout_ms`, `vad_threshold` |
 | `[math_slm]` | `enabled`, `model_path`, `threads`, `idle_unload_sec` |
-| `[ui]` | `anchor`, `margin_top`, `width` |
+| `[ui]` | `anchor` (`bottom` or `top`), `margin`, `width`, `theme` (`blue` or `terracotta`) |
 
 </details>
 

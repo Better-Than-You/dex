@@ -104,11 +104,16 @@ void readMathSlm(const toml::table &table, MathSlmConfig &slm)
 void readUi(const toml::table &table, UiConfig &ui)
 {
     if (const auto *node = table["ui"].as_table()) {
-        const QString anchor = stringOr(*node, "anchor", ui.anchor);
-        if (!anchor.isEmpty())
+        const QString anchor = stringOr(*node, "anchor", ui.anchor).toLower();
+        if (anchor == QLatin1String("top") || anchor == QLatin1String("bottom"))
             ui.anchor = anchor;
-        ui.marginTop = valueOr(*node, "margin_top", ui.marginTop);
+        // `margin_top` is the pre-0.x name; `margin` wins when both are set.
+        ui.margin = valueOr(*node, "margin_top", ui.margin);
+        ui.margin = clamped(valueOr(*node, "margin", ui.margin), 0, 2000);
         ui.width = valueOr(*node, "width", ui.width);
+        const QString theme = stringOr(*node, "theme", ui.theme).toLower();
+        if (theme == QLatin1String("blue") || theme == QLatin1String("terracotta"))
+            ui.theme = theme;
     }
 }
 

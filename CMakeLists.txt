@@ -92,10 +92,10 @@ qt_add_qml_module(dex
     QML_FILES
         qml/Main.qml
         qml/Theme.qml
-        qml/components/StatusPill.qml
-        qml/components/MathResultCard.qml
-        qml/components/ConfirmBar.qml
-        qml/components/M3Button.qml
+        qml/components/Waveform.qml
+        qml/components/Glyph.qml
+        qml/components/PillButton.qml
+        qml/components/PillLayer.qml
     SOURCES
         src/core/AppController.hpp
         src/core/AppController.cpp

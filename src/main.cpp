@@ -86,9 +86,12 @@ void configureLayerShell(QQuickWindow *window, AppController *controller, const 
 
     auto *layer = LayerShellQt::Window::get(window);
     layer->setLayer(LayerShellQt::Window::LayerOverlay);
-    layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop));
+    const bool bottom = config.ui.anchor != QLatin1String("top");
+    layer->setAnchors(LayerShellQt::Window::Anchors(bottom ? LayerShellQt::Window::AnchorBottom
+                                                           : LayerShellQt::Window::AnchorTop));
     layer->setExclusiveZone(-1);
-    layer->setMargins(QMargins(0, config.ui.marginTop, 0, 0));
+    layer->setMargins(bottom ? QMargins(0, 0, 0, config.ui.margin)
+                             : QMargins(0, config.ui.margin, 0, 0));
     layer->setScope(QStringLiteral("dex"));
     layer->setWantsToBeOnActiveScreen(true);
     layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);

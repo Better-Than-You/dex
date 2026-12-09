@@ -6,7 +6,19 @@ All notable changes to Dex are documented in this file. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `[ui] theme` picks the pill palette: `blue` (Material 3 dark, default) or
+  `terracotta` (warm).
+
 ### Changed
+
+- The overlay is one capsule anchored to the bottom of the screen. It rises
+  in, shows a scrolling waveform while you speak, ripples while Dex works,
+  and morphs in place into the result, the run confirmation or the error.
+- `[ui] anchor` now works and defaults to `bottom`; `margin` replaces
+  `margin_top`, which is still read.
+- Icons in the pill are drawn as vectors, so no icon font is needed.
 
 - Default `commands.toml` now ships only compositor-independent rules (web
   search, open browser, open file manager, launch app). Personal and

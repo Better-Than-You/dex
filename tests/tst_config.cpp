@@ -16,6 +16,7 @@ private slots:
     void defaultsWhenKeysMissing();
     void parsesAsrOverrides();
     void parsesMathSlmOverrides();
+    void parsesUiOverrides();
     void rejectsBrokenToml();
 };
 
@@ -35,8 +36,9 @@ void TestConfig::loadShippedConfig()
     QCOMPARE(config->asr.threads, 4);
     QCOMPARE(config->asr.silenceTimeoutMs, 800);
     QCOMPARE(config->asr.vadThreshold, 0.5);
-    QCOMPARE(config->ui.anchor, QStringLiteral("top"));
-    QCOMPARE(config->ui.marginTop, 48);
+    QCOMPARE(config->ui.anchor, QStringLiteral("bottom"));
+    QCOMPARE(config->ui.margin, 48);
+    QCOMPARE(config->ui.theme, QStringLiteral("blue"));
     QCOMPARE(config->ui.width, 460);
     QCOMPARE(config->mathSlm.enabled, true);
     QCOMPARE(config->mathSlm.modelPath, dex::defaultSlmModelPath());
@@ -103,6 +105,27 @@ idle_unload_sec = 0
              QDir::home().filePath(QStringLiteral("custom-models/qwen.gguf")));
     QCOMPARE(config->mathSlm.threads, 16);
     QCOMPARE(config->mathSlm.idleUnloadSec, 0);
+}
+
+void TestConfig::parsesUiOverrides()
+{
+    QString error;
+    auto config = Config::fromToml(
+        std::string_view("[ui]\nanchor = \"TOP\"\nmargin_top = 30\ntheme = \"terracotta\"\n"),
+        &error);
+    QVERIFY2(config.has_value(), qPrintable(error));
+    QCOMPARE(config->ui.anchor, QStringLiteral("top"));
+    QCOMPARE(config->ui.margin, 30);
+    QCOMPARE(config->ui.theme, QStringLiteral("terracotta"));
+
+    // `margin` beats the legacy `margin_top`; unknown values keep the defaults.
+    config = Config::fromToml(
+        std::string_view("[ui]\nanchor = \"left\"\nmargin_top = 30\nmargin = 12\ntheme = \"pink\"\n"),
+        &error);
+    QVERIFY2(config.has_value(), qPrintable(error));
+    QCOMPARE(config->ui.anchor, QStringLiteral("bottom"));
+    QCOMPARE(config->ui.margin, 12);
+    QCOMPARE(config->ui.theme, QStringLiteral("blue"));
 }
 
 void TestConfig::rejectsBrokenToml()
