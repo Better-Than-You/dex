@@ -35,6 +35,9 @@ public:
     void start() override;
     void stop() override;
     bool setModelProfile(const QString &profile) override;
+    void beginPushToTalk() override;
+    void endPushToTalk(bool decode) override;
+    void setPushToTalkOnly(bool only) override;
 
     /// Resolves and validates the model files without loading them. Called
     /// by ProviderFactory before the provider is handed to the controller.
@@ -54,6 +57,7 @@ private:
     QThread m_thread;
     bool m_prepared = false;
     bool m_started = false;
+    bool m_pushToTalkOnly = false;
 };
 
 } // namespace dex

@@ -27,6 +27,10 @@ constexpr float MaxSpeechSeconds = 30.0f;
 constexpr float MinSpeechSeconds = 0.25f;
 constexpr int MaxActiveSamples = SampleRate * 30;
 constexpr int PreRollSamples = SampleRate * 3 / 5; // 600 ms before VAD detection
+/// Longest push-to-talk recording: the largest decode bucket (15 s).
+constexpr std::size_t MaxPushToTalkSamples = 240000;
+/// Audio kept after the key is released so the last phoneme is not clipped.
+constexpr int PushToTalkTailMs = 160;
 
 /// Fixed lengths the final VAD buffer is zero-padded up to before the single
 /// offline decode. ONNX Runtime sizes its arena per input tensor shape, so
@@ -154,6 +158,47 @@ public:
         emit modelLoaded(m_layout.profile);
     }
 
+    void setPushToTalkOnly(bool only)
+    {
+        m_pttOnly = only;
+        if (only && !m_pttRecording) {
+            resetRecognition();
+            if (m_vad)
+                SherpaOnnxVoiceActivityDetectorReset(m_vad);
+        }
+    }
+
+    void beginPushToTalk()
+    {
+        if (m_pttRecording)
+            return;
+        ++m_pttGeneration;
+        // Start from the recent pre-roll so the first word is complete.
+        std::vector<float> seed = std::move(m_preRoll);
+        resetRecognition();
+        if (m_vad)
+            SherpaOnnxVoiceActivityDetectorReset(m_vad);
+        m_ptt = std::move(seed);
+        m_pttRecording = true;
+        emit stateChanged(ITranscriptProvider::State::Listening);
+    }
+
+    void endPushToTalk(bool decode)
+    {
+        if (!m_pttRecording)
+            return;
+        if (!decode) {
+            finishPushToTalk(false);
+            return;
+        }
+        // Let the capture buffer catch up with the tail of the last word.
+        const quint64 generation = m_pttGeneration;
+        QTimer::singleShot(PushToTalkTailMs, this, [this, generation] {
+            if (m_pttRecording && generation == m_pttGeneration)
+                finishPushToTalk(true);
+        });
+    }
+
     void shutdown()
     {
         if (m_timer)
@@ -170,8 +215,59 @@ signals:
     void stateChanged(dex::ITranscriptProvider::State state);
     void errorTextChanged(const QString &error);
     void modelLoaded(const QString &profile);
+    void utteranceEmpty();
 
 private:
+    void appendPushToTalk(const float *samples, std::size_t count)
+    {
+        const std::size_t room = MaxPushToTalkSamples - std::min(m_ptt.size(), MaxPushToTalkSamples);
+        m_ptt.insert(m_ptt.end(), samples, samples + std::min(count, room));
+    }
+
+    void finishPushToTalk(bool decodeIt)
+    {
+        // Whatever is still queued belongs to this press.
+        if (m_buffer) {
+            float chunk[2048];
+            std::size_t count = 0;
+            while ((count = m_buffer->pop(chunk, 2048)) > 0)
+                appendPushToTalk(chunk, count);
+        }
+        m_pttRecording = false;
+        ++m_pttGeneration;
+        std::vector<float> recording = std::move(m_ptt);
+        m_ptt.clear();
+        resetRecognition();
+
+        if (!decodeIt)
+            return;
+
+        const auto minSamples =
+            static_cast<std::size_t>(MinSpeechSeconds * SampleRate) + PreRollSamples / 2;
+        QString text;
+        if (recording.size() >= minSamples) {
+            emit stateChanged(ITranscriptProvider::State::Finalizing);
+            text = decode(recording.data(), static_cast<int>(recording.size()));
+        }
+        if (text.isEmpty()) {
+            qInfo("Dex ASR: push-to-talk ended with no speech");
+            emit utteranceEmpty();
+        } else {
+            qInfo().noquote() << QStringLiteral("Dex ASR: final \"%1\" (push-to-talk)").arg(text);
+            emit utteranceFinalized(text);
+        }
+        emit stateChanged(ITranscriptProvider::State::Listening);
+    }
+
+    void keepPreRoll(const float *samples, std::size_t count)
+    {
+        m_preRoll.insert(m_preRoll.end(), samples, samples + count);
+        if (m_preRoll.size() > static_cast<std::size_t>(PreRollSamples)) {
+            const std::size_t excess = m_preRoll.size() - PreRollSamples;
+            m_preRoll.erase(m_preRoll.begin(), m_preRoll.begin() + excess);
+        }
+    }
+
     bool ensureTimer()
     {
         if (m_timer)
@@ -326,6 +422,19 @@ private:
 
         float chunk[2048];
         std::size_t count = 0;
+        if (m_pttRecording) {
+            while ((count = m_buffer->pop(chunk, 2048)) > 0)
+                appendPushToTalk(chunk, count);
+            if (m_ptt.size() >= MaxPushToTalkSamples)
+                finishPushToTalk(true); // held too long: decode what we have
+            return;
+        }
+        if (m_pttOnly) {
+            // Not pressed: keep only the pre-roll for the next press.
+            while ((count = m_buffer->pop(chunk, 2048)) > 0)
+                keepPreRoll(chunk, count);
+            return;
+        }
         while ((count = m_buffer->pop(chunk, 2048)) > 0) {
             SherpaOnnxVoiceActivityDetectorAcceptWaveform(
                 m_vad, chunk, static_cast<int>(count));
@@ -349,11 +458,7 @@ private:
                 // the final decode sees a clean ending.
                 m_active.insert(m_active.end(), chunk, chunk + count);
             } else {
-                m_preRoll.insert(m_preRoll.end(), chunk, chunk + count);
-                if (m_preRoll.size() > static_cast<std::size_t>(PreRollSamples)) {
-                    const std::size_t excess = m_preRoll.size() - PreRollSamples;
-                    m_preRoll.erase(m_preRoll.begin(), m_preRoll.begin() + excess);
-                }
+                keepPreRoll(chunk, count);
             }
         }
 
@@ -397,8 +502,12 @@ private:
     std::vector<float> m_active;
     std::vector<float> m_preRoll;
     std::vector<float> m_decodeScratch;
+    std::vector<float> m_ptt;
     std::size_t m_reportedDrops = 0;
+    quint64 m_pttGeneration = 0;
     bool m_inSpeech = false;
+    bool m_pttOnly = false;
+    bool m_pttRecording = false;
 };
 // ---------------------------------------------------------------------------
 
@@ -427,6 +536,8 @@ SherpaTranscriptProvider::SherpaTranscriptProvider(AsrConfig config, QObject *pa
             this, &ITranscriptProvider::errorTextChanged);
     connect(m_worker, &SherpaWorker::modelLoaded,
             this, &SherpaTranscriptProvider::modelLoaded);
+    connect(m_worker, &SherpaWorker::utteranceEmpty,
+            this, &ITranscriptProvider::utteranceEmpty);
 
     m_thread.start();
 }
@@ -487,10 +598,12 @@ void SherpaTranscriptProvider::start()
     AudioCapture::Buffer *buffer = &m_audio->buffer();
     SherpaWorker *worker = m_worker;
 
+    const bool pttOnly = m_pushToTalkOnly;
     QMetaObject::invokeMethod(
         worker,
-        [worker, config, layout, buffer] {
+        [worker, config, layout, buffer, pttOnly] {
             worker->initialize(config, layout, buffer);
+            worker->setPushToTalkOnly(pttOnly);
         },
         Qt::QueuedConnection);
 
@@ -512,6 +625,32 @@ void SherpaTranscriptProvider::stop()
         m_thread.wait();
     }
     m_started = false;
+}
+
+void SherpaTranscriptProvider::beginPushToTalk()
+{
+    if (!m_started)
+        return;
+    QMetaObject::invokeMethod(m_worker, &SherpaWorker::beginPushToTalk, Qt::QueuedConnection);
+}
+
+void SherpaTranscriptProvider::endPushToTalk(bool decode)
+{
+    if (!m_started)
+        return;
+    SherpaWorker *worker = m_worker;
+    QMetaObject::invokeMethod(
+        worker, [worker, decode] { worker->endPushToTalk(decode); }, Qt::QueuedConnection);
+}
+
+void SherpaTranscriptProvider::setPushToTalkOnly(bool only)
+{
+    m_pushToTalkOnly = only;
+    if (!m_started)
+        return;
+    SherpaWorker *worker = m_worker;
+    QMetaObject::invokeMethod(
+        worker, [worker, only] { worker->setPushToTalkOnly(only); }, Qt::QueuedConnection);
 }
 
 bool SherpaTranscriptProvider::setModelProfile(const QString &profile)

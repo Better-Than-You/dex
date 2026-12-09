@@ -34,9 +34,21 @@ public:
         return false;
     }
 
+    /// Push-to-talk. While a press is held every captured sample is kept;
+    /// releasing decodes the whole recording at once, without waiting for
+    /// trailing silence. `decode = false` throws the recording away.
+    /// Providers without a microphone ignore these.
+    virtual void beginPushToTalk() {}
+    virtual void endPushToTalk(bool decode) { Q_UNUSED(decode) }
+
+    /// When true, speech outside a push-to-talk press is ignored.
+    virtual void setPushToTalkOnly(bool only) { Q_UNUSED(only) }
+
 signals:
     void partialTextChanged(const QString &text);
     void utteranceFinalized(const QString &text);
+    /// A push-to-talk press ended without recognisable speech.
+    void utteranceEmpty();
     void stateChanged(dex::ITranscriptProvider::State state);
     void levelChanged(qreal level);
     void errorTextChanged(const QString &error);

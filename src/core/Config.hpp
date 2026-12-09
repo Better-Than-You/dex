@@ -11,6 +11,10 @@ struct GeneralConfig {
     bool daemon = true;
     bool confirmByDefault = false;
     int autoHideMs = 2200;
+    /// Only listen while a push-to-talk key is held (or between two taps).
+    bool pushToTalk = false;
+    /// How long a recognised command is shown before it runs (0 = at once).
+    int previewMs = 700;
 };
 
 struct AsrConfig {

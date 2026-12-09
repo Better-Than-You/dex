@@ -4,6 +4,8 @@
 #include "engine/RuleRouter.hpp"
 
 #include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QLocalSocket>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QLoggingCategory>
@@ -109,6 +111,42 @@ void configureLayerShell(QQuickWindow *window, AppController *controller, const 
 /// Dex only captures audio, yet Qt's FFmpeg backend announces itself and probes
 /// for video acceleration, which prints errors on machines without VDPAU.
 /// Variables the user has already set are left alone.
+/// `dex --send <COMMAND> [--socket <path>]`: write one control-socket command
+/// and exit, without starting the GUI. Meant for compositor key bindings,
+/// e.g. PTT_DOWN on key press and PTT_UP on release.
+int sendCommand(int argc, char *argv[])
+{
+    QCoreApplication app(argc, argv);
+    QString command;
+    QString socketPath = IpcServer::defaultSocketPath();
+    const QStringList args = QCoreApplication::arguments();
+    for (int i = 1; i < args.size(); ++i) {
+        if (args[i] == QLatin1String("--send") && i + 1 < args.size())
+            command = args[++i];
+        else if (args[i].startsWith(QLatin1String("--send=")))
+            command = args[i].mid(7);
+        else if (args[i] == QLatin1String("--socket") && i + 1 < args.size())
+            socketPath = args[++i];
+        else if (args[i].startsWith(QLatin1String("--socket=")))
+            socketPath = args[i].mid(9);
+    }
+    if (command.trimmed().isEmpty()) {
+        fprintf(stderr, "dex: --send needs a command, e.g. --send PTT_DOWN\n");
+        return 2;
+    }
+
+    QLocalSocket socket;
+    socket.connectToServer(socketPath);
+    if (!socket.waitForConnected(1000)) {
+        fprintf(stderr, "dex: cannot reach %s (is dex running?)\n", qPrintable(socketPath));
+        return 1;
+    }
+    socket.write(command.trimmed().toUtf8() + '\n');
+    socket.waitForBytesWritten(1000);
+    socket.disconnectFromServer();
+    return 0;
+}
+
 void quietMultimediaStartup()
 {
     for (const char *name :
@@ -123,6 +161,11 @@ void quietMultimediaStartup()
 
 int main(int argc, char *argv[])
 {
+    for (int i = 1; i < argc; ++i) {
+        if (qstrcmp(argv[i], "--send") == 0 || qstrncmp(argv[i], "--send=", 7) == 0)
+            return sendCommand(argc, argv);
+    }
+
     quietMultimediaStartup();
 
     // sherpa-onnx and llama.cpp allocate multi-megabyte scratch buffers from
@@ -162,9 +205,14 @@ int main(int argc, char *argv[])
     const QCommandLineOption stubOption(
         QStringLiteral("stub"),
         QStringLiteral("Use the text-injection stub instead of live audio/ASR."));
+    const QCommandLineOption sendOption(
+        QStringLiteral("send"),
+        QStringLiteral("Send one command to a running dex (e.g. PTT_DOWN, PTT_UP, TOGGLE) and exit."),
+        QStringLiteral("command"));
 
     parser.addOptions(
-        {configOption, commandsOption, socketOption, oneShotOption, noIpcOption, stubOption});
+        {configOption, commandsOption, socketOption, oneShotOption, noIpcOption, stubOption,
+         sendOption});
     parser.process(app);
 
     const QString configPath = resolveFile(parser.value(configOption),
@@ -234,6 +282,12 @@ int main(int argc, char *argv[])
         QObject::connect(&ipc, &IpcServer::confirmRequested, &controller, &AppController::handleConfirm);
         QObject::connect(&ipc, &IpcServer::cancelRequested, &controller, &AppController::handleCancel);
         QObject::connect(&ipc, &IpcServer::quitRequested, &controller, &AppController::handleQuit);
+        QObject::connect(&ipc, &IpcServer::pushToTalkDownRequested,
+                         &controller, &AppController::handlePushToTalkDown);
+        QObject::connect(&ipc, &IpcServer::pushToTalkUpRequested,
+                         &controller, &AppController::handlePushToTalkUp);
+        QObject::connect(&ipc, &IpcServer::pushToTalkToggleRequested,
+                         &controller, &AppController::handlePushToTalkToggle);
     }
 
     return app.exec();

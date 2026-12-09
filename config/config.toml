@@ -2,6 +2,12 @@
 daemon = true
 confirm_by_default = false
 auto_hide_ms = 2200
+# Listen only while the push-to-talk key is held: bind `dex --send PTT_DOWN`
+# to the key press and `dex --send PTT_UP` to its release. Without release
+# binds (niri), the toggle key works as tap to start, tap again to finish.
+push_to_talk = true
+# Show the recognised command this long (ms) before running it; 0 runs it at once.
+preview_ms = 700
 
 [asr]
 # "sherpa" (live microphone, Parakeet single-shot) or "stub" (text injected

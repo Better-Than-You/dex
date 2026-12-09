@@ -53,6 +53,7 @@ Window {
             switch (root.shownState) {
             case AppController.MathResult: return "result"
             case AppController.CommandExecuted: return "done"
+            case AppController.Previewing: return "done"
             case AppController.Confirming: return "confirm"
             case AppController.Error: return "error"
             default: return "wave"
@@ -225,11 +226,61 @@ Window {
             }
         }
 
-        // ── Command done ──
+        // ── Command: previewed, then done ──
         PillLayer {
             id: doneLayer
             on: pill.kind === "done"
             implicitWidth: doneRow.implicitWidth + 40
+
+            readonly property bool previewing: root.shownState === AppController.Previewing
+
+            // Fills over the preview, then the command runs.
+            Rectangle {
+                id: previewTrack
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: pill.height / 2
+                anchors.rightMargin: pill.height / 2
+                anchors.bottomMargin: 7
+                height: 2
+                radius: 1
+                color: Theme.outlineVariant
+                opacity: doneLayer.previewing ? 1 : 0
+                Behavior on opacity {
+                    NumberAnimation { duration: Theme.durationMedium }
+                }
+
+                // Animate a fraction, not a pixel width: the pill is still
+                // morphing when the preview starts, so the track's width
+                // changes under the fill.
+                property real progress: 0
+
+                Rectangle {
+                    height: parent.height
+                    radius: 1
+                    color: Theme.primary
+                    width: previewTrack.width * Math.max(0, Math.min(1, previewTrack.progress))
+                }
+
+                NumberAnimation {
+                    id: previewRun
+                    target: previewTrack
+                    property: "progress"
+                    from: 0
+                    to: 1
+                    duration: AppController.previewMs
+                    easing.type: Easing.InOutQuad
+                }
+
+                Connections {
+                    target: doneLayer
+                    function onPreviewingChanged() {
+                        if (doneLayer.previewing)
+                            previewRun.restart()
+                    }
+                }
+            }
 
             Row {
                 id: doneRow
@@ -244,6 +295,23 @@ Window {
                     color: Theme.secondaryContainer
 
                     Glyph {
+                        anchors.centerIn: parent
+                        width: 16
+                        height: 16
+                        shape: "play"
+                        color: Theme.primary
+                        stroke: 2.0
+                        opacity: doneLayer.previewing ? 1 : 0
+                        scale: doneLayer.previewing ? 1 : 0.5
+                        Behavior on opacity {
+                            NumberAnimation { duration: Theme.durationFast }
+                        }
+                        Behavior on scale {
+                            NumberAnimation { duration: Theme.durationMedium; easing.type: Easing.OutCubic }
+                        }
+                    }
+
+                    Glyph {
                         id: doneCheck
                         anchors.centerIn: parent
                         width: 18
@@ -251,7 +319,7 @@ Window {
                         shape: "check"
                         color: Theme.contentSecondaryContainer
                         stroke: 2.2
-                        progress: doneLayer.on ? 1 : 0
+                        progress: doneLayer.on && !doneLayer.previewing ? 1 : 0
                         Behavior on progress {
                             NumberAnimation { duration: 380; easing.type: Easing.OutCubic }
                         }

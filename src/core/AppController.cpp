@@ -33,6 +33,24 @@ AppController::AppController(Config config, RuleRouter *router, bool forceStub, 
     m_mathTranslator = std::make_unique<LlamaMathTranslator>(m_config.mathSlm, this);
     m_engine.setMathTranslator(m_mathTranslator.get());
 
+    m_previewTimer.setSingleShot(true);
+    connect(&m_previewTimer, &QTimer::timeout, this, [this] {
+        // Anything that happened meanwhile (hide, cancel, a new press or
+        // utterance) clears m_pending, which cancels the run.
+        if (m_state != Previewing || !m_pending)
+            return;
+        const RouteResult route = *m_pending;
+        m_pending.reset();
+        dispatch(route);
+    });
+
+    m_pttWatchdog.setSingleShot(true);
+    m_pttWatchdog.setInterval(20000);
+    connect(&m_pttWatchdog, &QTimer::timeout, this, [this] {
+        if (m_state == Processing && !m_pttHeld)
+            hideOverlay();
+    });
+
     m_autoHideTimer.setSingleShot(true);
     m_autoHideTimer.setInterval(m_config.general.autoHideMs);
     connect(&m_autoHideTimer, &QTimer::timeout, this, [this] {
@@ -61,10 +79,23 @@ AppController::AppController(Config config, RuleRouter *router, bool forceStub, 
         m_modelProfile = QStringLiteral("stub");
     }
 
+    connectProvider();
+    m_provider->start();
+
+    if (!m_config.general.daemon) {
+        setOverlayVisible(true);
+        setState(Listening);
+    }
+}
+
+void AppController::connectProvider()
+{
     connect(m_provider.get(), &ITranscriptProvider::partialTextChanged,
             this, &AppController::handlePartial);
     connect(m_provider.get(), &ITranscriptProvider::utteranceFinalized,
             this, &AppController::handleFinal);
+    connect(m_provider.get(), &ITranscriptProvider::utteranceEmpty,
+            this, &AppController::handleUtteranceEmpty);
     connect(m_provider.get(), &ITranscriptProvider::levelChanged, this, [this](qreal level) {
         if (qFuzzyCompare(m_audioLevel + 1.0, level + 1.0))
             return;
@@ -73,13 +104,7 @@ AppController::AppController(Config config, RuleRouter *router, bool forceStub, 
     });
     connect(m_provider.get(), &ITranscriptProvider::errorTextChanged,
             this, &AppController::handleProviderError);
-
-    m_provider->start();
-
-    if (!m_config.general.daemon) {
-        setOverlayVisible(true);
-        setState(Listening);
-    }
+    m_provider->setPushToTalkOnly(pushToTalk());
 }
 
 AppController::~AppController()
@@ -199,6 +224,61 @@ void AppController::handleFinal(const QString &text)
     processUtterance(text);
 }
 
+void AppController::setPushToTalkHeld(bool held)
+{
+    if (m_pttHeld == held)
+        return;
+    m_pttHeld = held;
+    emit pushToTalkHeldChanged();
+}
+
+void AppController::handlePushToTalkDown()
+{
+    if (m_pttHeld)
+        return; // key auto-repeat
+    clearAutoHide();
+    m_pending.reset();
+    resetTransientState();
+    m_partialText.clear();
+    emit partialTextChanged();
+    setPushToTalkHeld(true);
+    setOverlayVisible(true);
+    setState(Listening);
+    if (m_provider)
+        m_provider->beginPushToTalk();
+}
+
+void AppController::handlePushToTalkUp()
+{
+    if (!m_pttHeld)
+        return;
+    setPushToTalkHeld(false);
+    setState(Processing);
+    if (m_provider)
+        m_provider->endPushToTalk(true);
+
+    // Never leave the pill stuck on "working" if no transcript comes back
+    // (stub provider, or the microphone failed).
+    m_pttWatchdog.start();
+}
+
+void AppController::handlePushToTalkToggle()
+{
+    if (m_pttHeld)
+        handlePushToTalkUp();
+    else if (m_state == Confirming)
+        cancelAction();
+    else
+        handlePushToTalkDown();
+}
+
+void AppController::handleUtteranceEmpty()
+{
+    m_pttWatchdog.stop();
+    if (m_state == Processing || m_state == Listening)
+        hideOverlay();
+}
+
 void AppController::handleConfirm()
 {
     confirmAction();
@@ -230,18 +310,7 @@ void AppController::handleSetModel(const QString &profile)
             m_provider->stop();
         m_provider = std::make_unique<StubTranscriptProvider>();
         m_providerName = QStringLiteral("stub");
-        connect(m_provider.get(), &ITranscriptProvider::partialTextChanged,
-                this, &AppController::handlePartial);
-        connect(m_provider.get(), &ITranscriptProvider::utteranceFinalized,
-                this, &AppController::handleFinal);
-        connect(m_provider.get(), &ITranscriptProvider::levelChanged, this, [this](qreal level) {
-            if (qFuzzyCompare(m_audioLevel + 1.0, level + 1.0))
-                return;
-            m_audioLevel = level;
-            emit audioLevelChanged();
-        });
-        connect(m_provider.get(), &ITranscriptProvider::errorTextChanged,
-                this, &AppController::handleProviderError);
+        connectProvider();
         m_provider->start();
     } else if (canonical == QStringLiteral("parakeet") && dynamic_cast<StubTranscriptProvider *>(m_provider.get())) {
         QString error;
@@ -254,18 +323,7 @@ void AppController::handleSetModel(const QString &profile)
         m_provider->stop();
         m_provider = std::move(newProvider);
         m_providerName = QStringLiteral("sherpa");
-        connect(m_provider.get(), &ITranscriptProvider::partialTextChanged,
-                this, &AppController::handlePartial);
-        connect(m_provider.get(), &ITranscriptProvider::utteranceFinalized,
-                this, &AppController::handleFinal);
-        connect(m_provider.get(), &ITranscriptProvider::levelChanged, this, [this](qreal level) {
-            if (qFuzzyCompare(m_audioLevel + 1.0, level + 1.0))
-                return;
-            m_audioLevel = level;
-            emit audioLevelChanged();
-        });
-        connect(m_provider.get(), &ITranscriptProvider::errorTextChanged,
-                this, &AppController::handleProviderError);
+        connectProvider();
         m_provider->start();
     } else if (m_provider && !m_provider->setModelProfile(canonical)) {
         if (m_errorText.isEmpty()) {
@@ -295,6 +353,11 @@ void AppController::showOverlay()
 
 void AppController::hideOverlay()
 {
+    if (m_pttHeld) {
+        setPushToTalkHeld(false);
+        if (m_provider)
+            m_provider->endPushToTalk(false);
+    }
     clearAutoHide();
     m_pending.reset();
     m_partialText.clear();
@@ -307,6 +370,12 @@ void AppController::hideOverlay()
 
 void AppController::toggleOverlay()
 {
+    if (pushToTalk()) {
+        // Tap to start, tap again to finish: push-to-talk for compositors
+        // that cannot bind key releases.
+        handlePushToTalkToggle();
+        return;
+    }
     if (m_overlayVisible)
         hideOverlay();
     else
@@ -320,6 +389,7 @@ void AppController::submitUtterance(const QString &text)
 
 void AppController::processUtterance(const QString &text)
 {
+    m_pttWatchdog.stop();
     clearAutoHide();
     resetTransientState();
     m_pending.reset();
@@ -353,7 +423,7 @@ void AppController::processUtterance(const QString &text)
         break;
     }
     case CommandEngine::OutcomeKind::Action:
-        dispatch(outcome.route);
+        previewThenDispatch(outcome.route);
         break;
     case CommandEngine::OutcomeKind::Confirmation: {
         m_pending = outcome.route;
@@ -374,6 +444,21 @@ void AppController::processUtterance(const QString &text)
         scheduleAutoHide();
         break;
     }
+}
+
+void AppController::previewThenDispatch(const RouteResult &route)
+{
+    if (m_config.general.previewMs <= 0) {
+        dispatch(route);
+        return;
+    }
+    m_pending = route;
+    m_statusTitle = route.label;
+    m_statusDetail = route.detail.isEmpty() ? route.program : route.detail;
+    m_errorText.clear();
+    emit statusChanged();
+    setState(Previewing);
+    m_previewTimer.start(m_config.general.previewMs);
 }
 
 void AppController::dispatch(const RouteResult &route)

@@ -104,13 +104,27 @@ If the speech model is missing, Dex logs an error and starts in stub mode.
 
 ## Usage
 
-Dex runs in the background with its overlay hidden. Bind a key to toggle it:
+Dex runs in the background with its overlay hidden. With push-to-talk
+(`push_to_talk = true`, the shipped default) it only listens while you hold
+a key, and decodes the moment you let go.
+
+**Hold to talk** (compositors with release binds):
 
 | Compositor | Example keybinding |
 | :--- | :--- |
-| Hyprland | `bind = SUPER SHIFT, D, exec, pkill -USR1 -x dex` |
-| Sway | `bindsym $mod+Shift+d exec pkill -USR1 -x dex` |
+| Hyprland | `bind = SUPER SHIFT, D, exec, dex --send PTT_DOWN`<br>`bindr = SUPER SHIFT, D, exec, dex --send PTT_UP` |
+| Sway | `bindsym $mod+Shift+d exec dex --send PTT_DOWN`<br>`bindsym --release $mod+Shift+d exec dex --send PTT_UP` |
+
+**Tap to talk** (niri, or any single binding): tap once to start, tap again
+to finish.
+
+| Compositor | Example keybinding |
+| :--- | :--- |
 | niri | `Mod+Shift+D { spawn "pkill" "-USR1" "-x" "dex"; }` |
+| Any | `dex --send PTT` |
+
+With `push_to_talk = false`, Dex listens all the time and the same
+`pkill -USR1 -x dex` binding toggles the overlay.
 
 When a command asks for confirmation, press **Enter** to run it or **Esc** to
 cancel.
@@ -126,6 +140,7 @@ dex [options]
 -1, --one-shot          show now, handle one utterance, then exit
     --no-ipc            do not start the control socket
     --stub              type transcripts over the socket instead of speaking
+    --send <command>    send one socket command to a running dex and exit
 -h, --help              show help
 -v, --version           show version
 ```
@@ -138,6 +153,7 @@ Send newline-delimited commands to `$XDG_RUNTIME_DIR/dex.sock`:
 
 ```
 SHOW | HIDE | TOGGLE | CONFIRM | CANCEL | QUIT
+PTT_DOWN | PTT_UP | PTT          (push-to-talk press, release, tap)
 PARTIAL:<text>
 FINAL:<text>
 SET_MODEL:parakeet|stub
@@ -236,7 +252,7 @@ niri and Sway.
 
 | `config.toml` section | Keys |
 | :--- | :--- |
-| `[general]` | `daemon`, `confirm_by_default`, `auto_hide_ms` |
+| `[general]` | `daemon`, `confirm_by_default`, `auto_hide_ms`, `push_to_talk`, `preview_ms` |
 | `[asr]` | `provider`, `model_dir`, `vad_model`, `threads`, `silence_timeout_ms`, `vad_threshold` |
 | `[math_slm]` | `enabled`, `model_path`, `threads`, `idle_unload_sec` |
 | `[ui]` | `anchor` (`bottom` or `top`), `margin`, `width`, `theme` (`blue` or `terracotta`) |

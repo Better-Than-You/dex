@@ -42,6 +42,9 @@ signals:
     void confirmRequested();
     void cancelRequested();
     void quitRequested();
+    void pushToTalkDownRequested();
+    void pushToTalkUpRequested();
+    void pushToTalkToggleRequested();
 
 private:
     void handleConnection();
