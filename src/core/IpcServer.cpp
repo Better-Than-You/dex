@@ -121,6 +121,12 @@ void IpcServer::handleLine(const QString &line)
         emit cancelRequested();
     } else if (command == QStringLiteral("QUIT")) {
         emit quitRequested();
+    } else if (command == QStringLiteral("PTT_DOWN")) {
+        emit pushToTalkDownRequested();
+    } else if (command == QStringLiteral("PTT_UP")) {
+        emit pushToTalkUpRequested();
+    } else if (command == QStringLiteral("PTT")) {
+        emit pushToTalkToggleRequested();
     }
 }
 

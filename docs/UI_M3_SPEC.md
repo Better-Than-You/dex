@@ -54,8 +54,10 @@ while the pill animates out, so hiding never flashes the waveform.
 - **Processing:** bars collapse to dots and a ripple runs across them.
 - **MathResult:** only the final result (mono, `fontLarge`), a `Copied` chip
   that pops in, a copy button when not yet copied and a close button.
-- **CommandExecuted:** check mark that draws itself in, plus
-  `Title · detail`.
+- **Previewing:** `Title · detail` with a play icon and a 2 px progress line
+  that fills over `previewMs`; then the command runs.
+- **CommandExecuted:** same row; the play icon gives way to a check mark that
+  draws itself in.
 - **Confirming:** the pill grows upward into a card (`radiusCard`) with
   `Run <title>?`, the detail, `Cancel Esc` and a filled `Run Enter`.
 - **Error:** `errorContainer` alert well, title and up to two lines of detail.

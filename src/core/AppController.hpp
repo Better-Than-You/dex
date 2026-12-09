@@ -41,6 +41,9 @@ class AppController : public QObject
     Q_PROPERTY(QString confirmLabel READ confirmLabel NOTIFY statusChanged)
     Q_PROPERTY(bool overlayVisible READ overlayVisible NOTIFY overlayVisibleChanged)
     Q_PROPERTY(bool daemonMode READ daemonMode CONSTANT)
+    Q_PROPERTY(bool pushToTalk READ pushToTalk CONSTANT)
+    Q_PROPERTY(int previewMs READ previewMs CONSTANT)
+    Q_PROPERTY(bool pushToTalkHeld READ pushToTalkHeld NOTIFY pushToTalkHeldChanged)
     Q_PROPERTY(int windowWidth READ windowWidth CONSTANT)
     Q_PROPERTY(int margin READ margin CONSTANT)
     Q_PROPERTY(bool anchorBottom READ anchorBottom CONSTANT)
@@ -59,6 +62,7 @@ public:
         CommandExecuted,
         Confirming,
         Error,
+        Previewing, // command shown briefly before it runs
     };
     Q_ENUM(State)
 
@@ -82,6 +86,10 @@ public:
     QString confirmLabel() const { return m_confirmLabel; }
     bool overlayVisible() const { return m_overlayVisible; }
     bool daemonMode() const { return m_config.general.daemon; }
+    /// Push-to-talk applies to the daemon; one-shot runs keep listening.
+    bool pushToTalk() const { return m_config.general.pushToTalk && m_config.general.daemon; }
+    bool pushToTalkHeld() const { return m_pttHeld; }
+    int previewMs() const { return m_config.general.previewMs; }
     int windowWidth() const { return m_config.ui.width; }
     int margin() const { return m_config.ui.margin; }
     bool anchorBottom() const { return m_config.ui.anchor != QLatin1String("top"); }
@@ -102,6 +110,9 @@ public slots:
     void handleCancel();
     void handleQuit();
     void handleSetModel(const QString &profile);
+    void handlePushToTalkDown();
+    void handlePushToTalkUp();
+    void handlePushToTalkToggle();
 
     Q_INVOKABLE void showOverlay();
     Q_INVOKABLE void hideOverlay();
@@ -123,16 +134,21 @@ signals:
     void overlayVisibleChanged();
     void audioLevelChanged();
     void modelProfileChanged();
+    void pushToTalkHeldChanged();
 
 private:
     void setState(State state);
     void processUtterance(const QString &text);
     void dispatch(const RouteResult &route);
+    void previewThenDispatch(const RouteResult &route);
     void resetTransientState();
     void scheduleAutoHide();
     void clearAutoHide();
     void setOverlayVisible(bool visible);
     void handleProviderError(const QString &error);
+    void handleUtteranceEmpty();
+    void connectProvider();
+    void setPushToTalkHeld(bool held);
 
     Config m_config;
     RuleRouter &m_router;
@@ -140,6 +156,8 @@ private:
     std::unique_ptr<LlamaMathTranslator> m_mathTranslator;
     std::unique_ptr<ITranscriptProvider> m_provider;
     QTimer m_autoHideTimer;
+    QTimer m_pttWatchdog;
+    QTimer m_previewTimer;
 
     State m_state = Hidden;
     QString m_partialText;
@@ -156,6 +174,7 @@ private:
     qreal m_audioLevel = 0.0;
     bool m_resultCopied = false;
     bool m_overlayVisible = false;
+    bool m_pttHeld = false;
     std::optional<RouteResult> m_pending;
 };
 

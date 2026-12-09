@@ -40,6 +40,27 @@ if(LlamaCpp_FOUND AND NOT TARGET LlamaCpp::LlamaCpp)
     get_filename_component(_llama_lib_dir "${LlamaCpp_LIBRARY}" DIRECTORY)
     set_property(TARGET LlamaCpp::LlamaCpp APPEND PROPERTY
         INTERFACE_LINK_OPTIONS "-Wl,-rpath,${_llama_lib_dir}")
+
+    # libllama loads the ggml libraries itself, and its own RUNPATH often
+    # points at the directory it was built in. Our rpath does not apply to
+    # another library's dependencies, so link the ggml libraries directly
+    # (kept even though Dex uses none of their symbols): they are then loaded
+    # from the rpath above before libllama asks for them.
+    set(_ggml_libs "")
+    foreach(_ggml ggml ggml-base ggml-cpu)
+        find_library(LlamaCpp_${_ggml}_LIBRARY NAMES ${_ggml}
+            HINTS "${_llama_lib_dir}" NO_DEFAULT_PATH)
+        if(LlamaCpp_${_ggml}_LIBRARY)
+            list(APPEND _ggml_libs "${LlamaCpp_${_ggml}_LIBRARY}")
+        endif()
+        mark_as_advanced(LlamaCpp_${_ggml}_LIBRARY)
+    endforeach()
+    if(_ggml_libs)
+        set_property(TARGET LlamaCpp::LlamaCpp APPEND PROPERTY
+            INTERFACE_LINK_LIBRARIES
+                "-Wl,--push-state,--no-as-needed" ${_ggml_libs} "-Wl,--pop-state")
+    endif()
+    unset(_ggml_libs)
     unset(_llama_lib_dir)
 endif()
 

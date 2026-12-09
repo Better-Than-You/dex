@@ -11,6 +11,7 @@ Single-shot offline ASR with an on-demand maths front-end. The ASR backend is `s
 - `SherpaTranscriptProvider` = `AudioCapture` → `SpscRingBuffer` → Silero VAD → sherpa-onnx offline recognizer on a dedicated `QThread`.
 - `StubTranscriptProvider` must stay intact and selectable via `--stub`, `asr.provider = "stub"`, or `SET_MODEL:stub`.
 - Model: NVIDIA Parakeet TDT 0.6B v2 INT8 (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`, `model_type = "nemo_transducer"`).
+- Push-to-talk (`general.push_to_talk`, daemon only): `beginPushToTalk`/`endPushToTalk(decode)` on the provider. While held the worker keeps every sample (seeded with the pre-roll, capped at 15 s / 240000 samples) and skips VAD; release waits 160 ms for the tail, then decodes once. No speech emits `utteranceEmpty`. Outside a press, VAD is off and only the pre-roll is kept.
 - Single-shot VAD mode: decoding runs once per complete VAD segment (`utteranceFinalized`); `partialTextChanged` remains empty during speech while the UI displays "Listening..." with the live RMS audio-level pulse.
 - Zero-padding: final VAD buffers are zero-padded to fixed discrete buckets (32000, 64000, 128000, 240000 samples) to prevent ONNX Runtime arena fragmentation/bloat.
 - Memory tuning: glibc `mallopt(M_ARENA_MAX, 2)` and `mallopt(M_MMAP_THRESHOLD, 32 * 1024)` are called at startup in `src/main.cpp` and `tests/tst_live_input.cpp`.
@@ -40,7 +41,7 @@ Single-shot offline ASR with an on-demand maths front-end. The ASR backend is `s
    - `RuleRouter`: regex/prefix matcher (`QRegularExpression`) loading rules from `commands.toml`.
    - `ActionDispatcher`: `QProcess::startDetached` (`$BROWSER`, app launch, shell exec) + clipboard copy (`wl-copy`).
 3. `src/provider/`:
-   - `ITranscriptProvider` — contract: `start`/`stop`/`setModelProfile`, `partialTextChanged`, `utteranceFinalized`, `stateChanged`, `levelChanged`, `errorTextChanged`.
+   - `ITranscriptProvider` — contract: `start`/`stop`/`setModelProfile`, `beginPushToTalk`/`endPushToTalk`/`setPushToTalkOnly`, `partialTextChanged`, `utteranceFinalized`, `utteranceEmpty`, `stateChanged`, `levelChanged`, `errorTextChanged`.
    - `StubTranscriptProvider` — IPC-driven text injection.
    - `AudioCapture` — Qt Multimedia 16 kHz mono capture + RMS level; producer side of the ring buffer.
    - `SpscRingBuffer` — lock-free single-producer/single-consumer audio queue.

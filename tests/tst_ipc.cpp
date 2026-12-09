@@ -14,6 +14,7 @@ private slots:
     void transcriptCommands();
     void modelCommands();
     void bufferedLines();
+    void pushToTalkCommands();
 
 private:
     QTemporaryDir m_dir;
@@ -112,6 +113,28 @@ void TestIpc::bufferedLines()
 
     QTRY_COMPARE(final.count(), 1);
     QCOMPARE(final.at(0).at(0).toString(), QStringLiteral("search hyprland layer shell"));
+}
+
+void TestIpc::pushToTalkCommands()
+{
+    dex::IpcServer server;
+    QString error;
+    QVERIFY2(server.listen(m_dir.filePath(QStringLiteral("ptt.sock")), &error),
+             qPrintable(error));
+
+    QSignalSpy down(&server, &dex::IpcServer::pushToTalkDownRequested);
+    QSignalSpy up(&server, &dex::IpcServer::pushToTalkUpRequested);
+    QSignalSpy toggle(&server, &dex::IpcServer::pushToTalkToggleRequested);
+
+    QLocalSocket socket;
+    socket.connectToServer(server.socketPath());
+    QVERIFY(socket.waitForConnected(1000));
+    socket.write("PTT_DOWN\nptt_up\nPTT\n");
+    socket.flush();
+
+    QTRY_COMPARE(down.count(), 1);
+    QTRY_COMPARE(up.count(), 1);
+    QTRY_COMPARE(toggle.count(), 1);
 }
 
 QTEST_GUILESS_MAIN(TestIpc)

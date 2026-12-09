@@ -52,6 +52,8 @@ void readGeneral(const toml::table &table, GeneralConfig &general)
         general.daemon = valueOr(*node, "daemon", general.daemon);
         general.confirmByDefault = valueOr(*node, "confirm_by_default", general.confirmByDefault);
         general.autoHideMs = valueOr(*node, "auto_hide_ms", general.autoHideMs);
+        general.pushToTalk = valueOr(*node, "push_to_talk", general.pushToTalk);
+        general.previewMs = clamped(valueOr(*node, "preview_ms", general.previewMs), 0, 5000);
     }
 }
 

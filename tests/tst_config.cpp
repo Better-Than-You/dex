@@ -29,6 +29,8 @@ void TestConfig::loadShippedConfig()
     QCOMPARE(config->general.daemon, true);
     QCOMPARE(config->general.confirmByDefault, false);
     QCOMPARE(config->general.autoHideMs, 2200);
+    QCOMPARE(config->general.pushToTalk, true);
+    QCOMPARE(config->general.previewMs, 700);
     QCOMPARE(config->asr.provider, QStringLiteral("sherpa"));
     QCOMPARE(config->asr.modelDir, dex::defaultModelDir());
     QCOMPARE(config->asr.vadModel,
@@ -54,6 +56,8 @@ void TestConfig::defaultsWhenKeysMissing()
     QCOMPARE(config->general.daemon, false);
     QCOMPARE(config->general.confirmByDefault, false);
     QCOMPARE(config->general.autoHideMs, 2200);
+    QCOMPARE(config->general.pushToTalk, false);
+    QCOMPARE(config->general.previewMs, 700);
     QCOMPARE(config->asr.provider, QStringLiteral("sherpa"));
     QCOMPARE(config->asr.modelDir, dex::defaultModelDir());
     QCOMPARE(config->asr.vadModel,
