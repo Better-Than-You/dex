@@ -47,7 +47,7 @@ Single-shot offline ASR with an on-demand maths front-end. The ASR backend is `s
    - `ModelLayout` — Parakeet and Silero VAD file discovery.
    - `SherpaTranscriptProvider` / `SherpaWorker` — VAD loop, single-shot bucketed decode, model lifecycle on the `dex-asr` thread.
    - `ProviderFactory` — config/flag selection and graceful fallback.
-4. `qml/` — Floating M3 pill window (`LayerShellQt`), custom M3 token singleton (`Theme.qml`), status pill (with audio-level pulse and "Listening..."), math card, confirmation bar.
+4. `qml/` — Bottom-anchored capsule window (`LayerShellQt`), two-palette token singleton (`Theme.qml`), scrolling `Waveform`, vector `Glyph` icons, `PillButton`, `PillLayer` state content.
 
 ## ASR Rules & Gotchas
 - Link the sherpa-onnx **C API** (`sherpa-onnx/c-api/c-api.h`). The prebuilt C++ wrapper has a pre-C++11 libstdc++ ABI and will not link.

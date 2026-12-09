@@ -48,7 +48,25 @@ bool ActionDispatcher::launch(const QString &program, const QStringList &args, Q
         return false;
     }
 
-    if (!QProcess::startDetached(program, args)) {
+    QProcess process;
+    process.setProgram(program);
+    process.setArguments(args);
+    // Launched apps must not write into the terminal Dex runs in.
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.setStandardOutputFile(QProcess::nullDevice());
+    process.setStandardErrorFile(QProcess::nullDevice());
+
+    // Dex turns FFmpeg hardware probing off for itself (see main.cpp); do not
+    // pass that on to the apps it opens.
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    for (const QString &name : {QStringLiteral("QT_FFMPEG_DECODING_HW_DEVICE_TYPES"),
+                                QStringLiteral("QT_FFMPEG_ENCODING_HW_DEVICE_TYPES")}) {
+        if (environment.value(name) == QStringLiteral(","))
+            environment.remove(name);
+    }
+    process.setProcessEnvironment(environment);
+
+    if (!process.startDetached()) {
         if (error)
             *error = QStringLiteral("Failed to launch `%1`.").arg(program);
         return false;

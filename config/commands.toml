@@ -23,7 +23,7 @@ patterns = [
 ]
 type = "url"
 exec = "$BROWSER"
-args = ["https://google.com/?q=%{query}"]
+args = ["https://google.com/search?q=%{query}"]
 
 # "open browser" must come before launch_app, which would otherwise try to run
 # a program called `browser`.

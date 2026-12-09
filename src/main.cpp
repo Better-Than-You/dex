@@ -6,6 +6,7 @@
 #include <QCommandLineParser>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QLoggingCategory>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QSocketNotifier>
@@ -85,9 +86,12 @@ void configureLayerShell(QQuickWindow *window, AppController *controller, const 
 
     auto *layer = LayerShellQt::Window::get(window);
     layer->setLayer(LayerShellQt::Window::LayerOverlay);
-    layer->setAnchors(LayerShellQt::Window::Anchors(LayerShellQt::Window::AnchorTop));
+    const bool bottom = config.ui.anchor != QLatin1String("top");
+    layer->setAnchors(LayerShellQt::Window::Anchors(bottom ? LayerShellQt::Window::AnchorBottom
+                                                           : LayerShellQt::Window::AnchorTop));
     layer->setExclusiveZone(-1);
-    layer->setMargins(QMargins(0, config.ui.marginTop, 0, 0));
+    layer->setMargins(bottom ? QMargins(0, 0, 0, config.ui.margin)
+                             : QMargins(0, config.ui.margin, 0, 0));
     layer->setScope(QStringLiteral("dex"));
     layer->setWantsToBeOnActiveScreen(true);
     layer->setKeyboardInteractivity(LayerShellQt::Window::KeyboardInteractivityNone);
@@ -102,10 +106,25 @@ void configureLayerShell(QQuickWindow *window, AppController *controller, const 
     });
 }
 
+/// Dex only captures audio, yet Qt's FFmpeg backend announces itself and probes
+/// for video acceleration, which prints errors on machines without VDPAU.
+/// Variables the user has already set are left alone.
+void quietMultimediaStartup()
+{
+    for (const char *name :
+         {"QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "QT_FFMPEG_ENCODING_HW_DEVICE_TYPES"}) {
+        if (!qEnvironmentVariableIsSet(name))
+            qputenv(name, ",");
+    }
+    QLoggingCategory::setFilterRules(QStringLiteral("qt.multimedia.ffmpeg.info=false"));
+}
+
 } // namespace
 
 int main(int argc, char *argv[])
 {
+    quietMultimediaStartup();
+
     // sherpa-onnx and llama.cpp allocate multi-megabyte scratch buffers from
     // several threads. Two arenas plus a 32 KiB mmap threshold make glibc hand
     // freed buffers back to the OS instead of letting RSS creep up.

@@ -24,6 +24,10 @@ threads = 4
 idle_unload_sec = 60
 
 [ui]
-anchor = "top"
-margin_top = 48
+# "bottom" (default) or "top": which screen edge the pill rises from.
+anchor = "bottom"
+# Gap between the pill and that edge, in pixels. (`margin_top` still works.)
+margin = 48
+# Pill palette: "blue" (Material 3 dark blue) or "terracotta" (warm).
+theme = "blue"
 width = 460

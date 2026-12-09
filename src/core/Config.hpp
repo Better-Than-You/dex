@@ -36,10 +36,13 @@ struct MathSlmConfig {
     int idleUnloadSec = 60;
 };
 
+/// `anchor` is "bottom" (default) or "top"; `margin` is the gap to that
+/// screen edge. `theme` picks a palette in Theme.qml: "blue" or "terracotta".
 struct UiConfig {
-    QString anchor = QStringLiteral("top");
-    int marginTop = 48;
+    QString anchor = QStringLiteral("bottom");
+    int margin = 48;
     int width = 460;
+    QString theme = QStringLiteral("blue");
 };
 
 struct Config {

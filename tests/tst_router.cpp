@@ -43,7 +43,7 @@ void TestRouter::webSearch()
     QCOMPARE(route->ruleName, QStringLiteral("web_search"));
     QCOMPARE(route->type, QStringLiteral("url"));
     QCOMPARE(route->args.value(0),
-             QStringLiteral("https://google.com/?q=C%2B%2B20%20concepts"));
+             QStringLiteral("https://google.com/search?q=C%2B%2B20%20concepts"));
     QCOMPARE(route->label, QStringLiteral("Search"));
     QCOMPARE(route->detail, QStringLiteral("C++20 concepts"));
     QVERIFY(!route->confirm);
@@ -209,7 +209,7 @@ void TestRouter::browserResolution()
     QCOMPARE(route->program, QStringLiteral("firefox"));
     QCOMPARE(route->args.value(0), QStringLiteral("--new-window"));
     QCOMPARE(route->args.value(1),
-             QStringLiteral("https://google.com/?q=hyprland"));
+             QStringLiteral("https://google.com/search?q=hyprland"));
 
     if (previous.isEmpty())
         qunsetenv("BROWSER");
