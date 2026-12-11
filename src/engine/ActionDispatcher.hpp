@@ -14,6 +14,11 @@ public:
     /// clipboard tool is unavailable or fails.
     static bool copyToClipboard(const QString &text, QString *error = nullptr);
 
+    /// Types text into the focused window with `wtype` (falls back to
+    /// `ydotool type`). The text is an argument, never shell input. Blocks
+    /// until typed so consecutive phrases stay in order.
+    static bool typeText(const QString &text, QString *error = nullptr);
+
     /// Launches a detached process.
     static bool launch(const QString &program, const QStringList &args, QString *error = nullptr);
 

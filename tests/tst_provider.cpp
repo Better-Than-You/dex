@@ -37,7 +37,7 @@ private slots:
     void resolveStubOverrides();
     void resolveUnknownProvider();
     void canonicalProfiles();
-    void parakeetLayout();
+    void nemotronLayout();
     void missingVadRejected();
     void missingJoinerRejected();
     void factoryBuildsStub();
@@ -49,7 +49,7 @@ void TestProvider::resolveDefaults()
     AsrConfig config;
     const ProviderSelection selection = ProviderFactory::resolve(config, false);
     QCOMPARE(static_cast<int>(selection.kind), static_cast<int>(ProviderKind::Sherpa));
-    QVERIFY(selection.reason.contains(QStringLiteral("Parakeet")));
+    QVERIFY(selection.reason.contains(QStringLiteral("Nemotron")));
 }
 
 void TestProvider::resolveStubOverrides()
@@ -78,27 +78,26 @@ void TestProvider::resolveUnknownProvider()
 
 void TestProvider::canonicalProfiles()
 {
-    QCOMPARE(ModelLayout::canonicalProfile(QStringLiteral("parakeet")),
-             QStringLiteral("parakeet"));
-    QCOMPARE(ModelLayout::canonicalProfile(QStringLiteral("parakeet-v2")),
-             QStringLiteral("parakeet"));
-    QCOMPARE(ModelLayout::canonicalProfile(QStringLiteral("accurate")),
-             QStringLiteral("parakeet"));
+    QCOMPARE(ModelLayout::canonicalProfile(QStringLiteral("nemotron")),
+             QStringLiteral("nemotron"));
+    QCOMPARE(ModelLayout::canonicalProfile(QStringLiteral("Live")),
+             QStringLiteral("nemotron"));
     QCOMPARE(ModelLayout::canonicalProfile(QStringLiteral("stub")),
              QStringLiteral("stub"));
 
-    // Moonshine and unsupported names are rejected
+    // Removed and unsupported names are rejected
+    QVERIFY(ModelLayout::canonicalProfile(QStringLiteral("parakeet")).isEmpty());
     QVERIFY(ModelLayout::canonicalProfile(QStringLiteral("Moonshine")).isEmpty());
     QVERIFY(ModelLayout::canonicalProfile(QStringLiteral("whisper")).isEmpty());
-    QCOMPARE(ModelLayout::supportedProfiles(), QStringList({QStringLiteral("parakeet")}));
+    QCOMPARE(ModelLayout::supportedProfiles(), QStringList({QStringLiteral("nemotron")}));
 }
 
-void TestProvider::parakeetLayout()
+void TestProvider::nemotronLayout()
 {
     QTemporaryDir root;
     QVERIFY(root.isValid());
     const QString bundle = makeModelDir(
-        root, QStringLiteral("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"));
+        root, QStringLiteral("sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25"));
     QDir dir(bundle);
     touch(dir, QStringLiteral("encoder.int8.onnx"));
     touch(dir, QStringLiteral("decoder.int8.onnx"));
@@ -109,8 +108,7 @@ void TestProvider::parakeetLayout()
     QString error;
     const auto layout = ModelLayout::resolve(root.path(), {}, &error);
     QVERIFY2(layout.has_value(), qPrintable(error));
-    QCOMPARE(layout->profile, QStringLiteral("parakeet"));
-    QCOMPARE(layout->modelType, QStringLiteral("nemo_transducer"));
+    QCOMPARE(layout->profile, QStringLiteral("nemotron"));
     QCOMPARE(QFileInfo(layout->encoder).fileName(), QStringLiteral("encoder.int8.onnx"));
     QCOMPARE(QFileInfo(layout->decoder).fileName(), QStringLiteral("decoder.int8.onnx"));
     QCOMPARE(QFileInfo(layout->joiner).fileName(), QStringLiteral("joiner.int8.onnx"));
@@ -123,7 +121,7 @@ void TestProvider::missingVadRejected()
     QTemporaryDir root;
     QVERIFY(root.isValid());
     const QString bundle = makeModelDir(
-        root, QStringLiteral("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"));
+        root, QStringLiteral("sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25"));
     QDir dir(bundle);
     touch(dir, QStringLiteral("encoder.int8.onnx"));
     touch(dir, QStringLiteral("decoder.int8.onnx"));
@@ -140,7 +138,7 @@ void TestProvider::missingJoinerRejected()
     QTemporaryDir root;
     QVERIFY(root.isValid());
     const QString bundle = makeModelDir(
-        root, QStringLiteral("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"));
+        root, QStringLiteral("sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25"));
     QDir dir(bundle);
     touch(dir, QStringLiteral("encoder.int8.onnx"));
     touch(dir, QStringLiteral("decoder.int8.onnx"));

@@ -5,15 +5,16 @@
 - **Design System:** Material Design 3 (M3) dark tonal palette, pill geometry, subtle elevation, clean spring motion.
 - **Hard Constraint:** no cloud services and no chat-style LLM in the command path. Intent parsing, math normalization, evaluation and command routing are deterministic. The optional 0.8B SLM only rewrites noisy maths/calculus speech into a JSON command, on demand.
 
-## Current Architecture: Single-Shot Parakeet ASR + Maths/Calculus SLM
-Single-shot offline ASR with an on-demand maths front-end. The ASR backend is `sherpa-onnx` using NVIDIA Parakeet.
+## Current Architecture: Streaming Nemotron ASR + Maths/Calculus SLM
+Streaming ASR with an on-demand maths front-end. The ASR backend is `sherpa-onnx` using NVIDIA Nemotron Speech Streaming through the online recognizer C API.
 - All audio/ASR stays behind `ITranscriptProvider`.
-- `SherpaTranscriptProvider` = `AudioCapture` → `SpscRingBuffer` → Silero VAD → sherpa-onnx offline recognizer on a dedicated `QThread`.
+- `SherpaTranscriptProvider` = `AudioCapture` → `SpscRingBuffer` → Silero VAD → sherpa-onnx online recognizer on a dedicated `QThread`.
 - `StubTranscriptProvider` must stay intact and selectable via `--stub`, `asr.provider = "stub"`, or `SET_MODEL:stub`.
-- Model: NVIDIA Parakeet TDT 0.6B v2 INT8 (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`, `model_type = "nemo_transducer"`).
-- Push-to-talk (`general.push_to_talk`, daemon only): `beginPushToTalk`/`endPushToTalk(decode)` on the provider. While held the worker keeps every sample (seeded with the pre-roll, capped at 15 s / 240000 samples) and skips VAD; release waits 160 ms for the tail, then decodes once. No speech emits `utteranceEmpty`. Outside a press, VAD is off and only the pre-roll is kept.
-- Single-shot VAD mode: decoding runs once per complete VAD segment (`utteranceFinalized`); `partialTextChanged` remains empty during speech while the UI displays "Listening..." with the live RMS audio-level pulse.
-- Zero-padding: final VAD buffers are zero-padded to fixed discrete buckets (32000, 64000, 128000, 240000 samples) to prevent ONNX Runtime arena fragmentation/bloat.
+- Model: NVIDIA Nemotron Speech Streaming EN 0.6B INT8 (`sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25`, 560 ms chunks, greedy search, one stream per utterance). No `model_type` is set. Output has punctuation and casing.
+- Push-to-talk (`general.push_to_talk`, daemon only): `beginPushToTalk`/`endPushToTalk` on the provider. While held the worker streams every sample (seeded with the pre-roll, capped at 30 s) and skips VAD; release waits 160 ms for the tail, pads 0.3 s of silence, signals InputFinished and emits the final. No speech emits `utteranceEmpty`. Outside a press, VAD is off and only the pre-roll is kept.
+- Hands-free VAD mode: Silero VAD splits speech into utterances; the final is emitted on speech end. `partialTextChanged` is emitted during speech about every 0.5–0.6 s, and the UI shows the live words.
+- Dictation (`DICTATE` IPC toggle, daemon only): Silero VAD splits speech into phrases at pauses (`asr.silence_timeout_ms`, default 800 ms); each phrase gets a fresh stream with 600 ms pre-roll, and a finished phrase is typed into the focused window. Push-to-talk is ignored while dictating.
+- Streaming uses fixed 560 ms chunk shapes, so there are no zero-padding buckets and no ONNX Runtime CPU config file.
 - Memory tuning: glibc `mallopt(M_ARENA_MAX, 2)` and `mallopt(M_MMAP_THRESHOLD, 32 * 1024)` are called at startup in `src/main.cpp` and `tests/tst_live_input.cpp`.
 - `CommandEngine` is router-first: `commands.toml` dispatches on the 0 ms deterministic path; only unmatched maths/calculus reaches `LlamaMathTranslator`.
 - `MathEvaluator` returns `MathResult` (scalar or vector) and supports `sigmoid`/`sigma`, `relu`, `exp`, `abs`, `softmax([...])`.
@@ -41,21 +42,21 @@ Single-shot offline ASR with an on-demand maths front-end. The ASR backend is `s
    - `RuleRouter`: regex/prefix matcher (`QRegularExpression`) loading rules from `commands.toml`.
    - `ActionDispatcher`: `QProcess::startDetached` (`$BROWSER`, app launch, shell exec) + clipboard copy (`wl-copy`).
 3. `src/provider/`:
-   - `ITranscriptProvider` — contract: `start`/`stop`/`setModelProfile`, `beginPushToTalk`/`endPushToTalk`/`setPushToTalkOnly`, `partialTextChanged`, `utteranceFinalized`, `utteranceEmpty`, `stateChanged`, `levelChanged`, `errorTextChanged`.
+   - `ITranscriptProvider` — contract: `start`/`stop`/`setModelProfile`, `beginPushToTalk`/`endPushToTalk`/`setPushToTalkOnly`, `beginDictation`/`endDictation`, `partialTextChanged`, `utteranceFinalized`, `utteranceEmpty`, `stateChanged`, `levelChanged`, `errorTextChanged`.
    - `StubTranscriptProvider` — IPC-driven text injection.
    - `AudioCapture` — Qt Multimedia 16 kHz mono capture + RMS level; producer side of the ring buffer.
    - `SpscRingBuffer` — lock-free single-producer/single-consumer audio queue.
-   - `ModelLayout` — Parakeet and Silero VAD file discovery.
-   - `SherpaTranscriptProvider` / `SherpaWorker` — VAD loop, single-shot bucketed decode, model lifecycle on the `dex-asr` thread.
+   - `ModelLayout` — Nemotron and Silero VAD file discovery.
+   - `SherpaTranscriptProvider` / `SherpaWorker` — VAD loop, streaming online decode, model lifecycle on the `dex-asr` thread.
    - `ProviderFactory` — config/flag selection and graceful fallback.
 4. `qml/` — Bottom-anchored capsule window (`LayerShellQt`), two-palette token singleton (`Theme.qml`), scrolling `Waveform`, vector `Glyph` icons, `PillButton`, `PillLayer` state content.
 
 ## ASR Rules & Gotchas
 - Link the sherpa-onnx **C API** (`sherpa-onnx/c-api/c-api.h`). The prebuilt C++ wrapper has a pre-C++11 libstdc++ ABI and will not link.
-- Parakeet requires `model_type = "nemo_transducer"`.
+- Nemotron needs sherpa-onnx >= 1.13.4 (2.0.1 tested). Do not set `model_type` for it.
 - Never touch sherpa-onnx objects from the GUI thread; `SherpaWorker` owns them.
-- Single-shot execution: no simulated streaming or partial decodes during speech; final decode runs once when Silero VAD detects speech end.
-- Zero-padding: buffer padded up to discrete buckets (32000, 64000, 128000, 240000 samples) to prevent memory arena bloat.
+- Streaming execution: partials are emitted during speech; commands run only on the final transcript.
+- Dictation types only finished phrases with `wtype -- <text>` (fallback `ydotool type`), never via a shell, and never runs commands.
 - At speech start, seed the active buffer with ~600 ms pre-roll to avoid clipping the first phoneme.
 - If the model bundle is missing/incomplete, log the error and fall back to the stub rather than crashing.
 

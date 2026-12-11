@@ -44,7 +44,14 @@ public:
     /// When true, speech outside a push-to-talk press is ignored.
     virtual void setPushToTalkOnly(bool only) { Q_UNUSED(only) }
 
+    /// Dictation: stream every sample, emit partials, and finalise a phrase at
+    /// each pause. `endDictation` flushes the last phrase, then emits
+    /// `dictationEnded`. Providers without a microphone just end at once.
+    virtual void beginDictation() {}
+    virtual void endDictation() { emit dictationEnded(); }
+
 signals:
+    void dictationEnded();
     void partialTextChanged(const QString &text);
     void utteranceFinalized(const QString &text);
     /// A push-to-talk press ended without recognisable speech.

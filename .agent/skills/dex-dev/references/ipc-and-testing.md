@@ -5,7 +5,8 @@ Implemented via `QLocalServer` (`Qt6::Network`), newline-delimited commands:
 - `SHOW` / `HIDE` / `TOGGLE` — Overlay visibility in daemon mode
 - `PARTIAL:<text>` — Feed simulated live partial transcript
 - `FINAL:<text>` — Feed finalized utterance into `CommandEngine`
-- `SET_MODEL:<parakeet|stub>` — Select ASR backend
+- `SET_MODEL:<nemotron|stub>` — Select ASR backend (`nemotron` aliases: `streaming`, `live`; `parakeet` is rejected)
+- `DICTATE` — Toggle dictation (VAD phrases typed with `wtype`; never runs commands)
 - `CONFIRM` / `CANCEL` — Resolve `Confirming` state
 - `QUIT` — Terminate daemon cleanly
 
@@ -37,12 +38,11 @@ without a microphone or model files.
   (`usedSlm == false`), `nonMathTrigger` proves trigger words alone never reach
   the SLM, and `slmTranslatesSpeech` asserts real translations when the GGUF is
   present and skips otherwise.
-- `tst_ipc`: control commands, `PARTIAL:`/`FINAL:`, `SET_MODEL:`, buffered lines.
-- `tst_provider`: factory/flag selection, aliases, Parakeet layout, missing-file rejection.
+- `tst_ipc`: control commands, `PARTIAL:`/`FINAL:`, `SET_MODEL:`, `DICTATE`, buffered lines.
+- `tst_provider`: factory/flag selection, aliases, Nemotron layout, missing-file rejection.
 - `tst_audio`: SPSC ring-buffer round-trip, wrap-around, drop count, reset.
 - `tst_live_input` (`live` label): default input -> VAD -> sherpa-onnx ->
-  `CommandEngine`; prints `[final]`, `[slm]` and `[result]`. The `[partial]`
-  hook stays idle because single-shot Parakeet never emits partials.
+  `CommandEngine`; prints `[partial]`, `[final]`, `[slm]` and `[result]`.
   Env: `DEX_TEST_MODE=asr|engine` (default `engine`), `DEX_TEST_MODEL_DIR`,
   `DEX_TEST_EXPECT`, `DEX_TEST_EXPECT_RESULT`.
 
@@ -53,17 +53,20 @@ without a microphone or model files.
 - Stub IPC:
   ```sh
   ./build/dex --stub --socket /tmp/dex-stub.sock
-  printf 'SHOW\nSET_MODEL:parakeet\nFINAL:minus 2 into l.n.e\nQUIT\n' \
+  printf 'SHOW\nSET_MODEL:nemotron\nFINAL:minus 2 into l.n.e\nQUIT\n' \
     | socat - UNIX-CONNECT:/tmp/dex-stub.sock
   ```
-- Model selection: send `SET_MODEL:parakeet` or `SET_MODEL:stub` and check
+- Model selection: send `SET_MODEL:nemotron` or `SET_MODEL:stub` and check
   the status response.
 - End-to-end ASR: route the default source to the speaker monitor, play a
   16 kHz mono sample, and check `Dex ASR: final "..."`. Restore the source
-  afterwards. See `docs/TESTING.md` for the full script.
+  afterwards. With `push_to_talk = true` (the shipped config), send `PTT_DOWN`
+  before playback and `PTT_UP` after. For dictation, put a fake `wtype` on
+  `PATH`, send `DICTATE` before and after playback, and inspect its log. See
+  `docs/TESTING.md` for the full scripts.
 - Spoken maths: `./build/tests/tst_live_input` (engine mode) and speak, e.g.
   "minus two into l n e"; watch `[slm]` and `[result]`.
 - Debug SLM JSON with `QT_LOGGING_RULES='dex.slm.debug=true'`; ASR finals are
-  logged at info level (`Dex ASR: final "..."`), and there is no per-word ASR
-  debug category. Keep Qt logs on stderr with
+  logged at info level (`Dex ASR: final "..."`). Partials are logged with
+  `QT_LOGGING_RULES='dex.asr.debug=true'`. Keep Qt logs on stderr with
   `QT_ASSUME_STDERR_HAS_CONSOLE=1`.

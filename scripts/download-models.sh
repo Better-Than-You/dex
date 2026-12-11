@@ -16,7 +16,7 @@ for arg in "$@"; do
       echo ""
       echo "Downloads:"
       echo "  - silero_vad.onnx"
-      echo "  - sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8 (single-shot transducer)"
+      echo "  - sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25 (streaming transducer, 560 ms chunks)"
       echo "  - Qwen3.5-0.8B-Q4_K_M.gguf (maths SLM; skip with --skip-slm)"
       exit 0
       ;;
@@ -53,8 +53,8 @@ else
   echo "==> silero_vad.onnx already exists, skipping."
 fi
 
-# 2. NVIDIA Parakeet TDT 0.6B v2 INT8 (~650 MB)
-download_bundle "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"
+# 2. NVIDIA Nemotron Speech Streaming EN 0.6B INT8, 560 ms chunks (~465 MB download)
+download_bundle "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25"
 
 # 3. Phase 2.1 maths/calculus SLM: Qwen3.5 0.8B Q4_K_M (~510 MB).
 # It is loaded on demand by LlamaMathTranslator, never at startup.
@@ -72,10 +72,10 @@ echo ""
 echo "==> Required files:"
 files=(
   "silero_vad.onnx"
-  "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/encoder.int8.onnx"
-  "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/decoder.int8.onnx"
-  "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/joiner.int8.onnx"
-  "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/tokens.txt"
+  "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25/encoder.int8.onnx"
+  "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25/decoder.int8.onnx"
+  "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25/joiner.int8.onnx"
+  "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25/tokens.txt"
 )
 
 if [[ "$SKIP_SLM" -eq 0 ]]; then

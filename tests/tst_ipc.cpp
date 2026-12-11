@@ -82,11 +82,11 @@ void TestIpc::modelCommands()
     QLocalSocket socket;
     socket.connectToServer(server.socketPath());
     QVERIFY(socket.waitForConnected(1000));
-    socket.write("SET_MODEL:parakeet\nset_model: stub \n");
+    socket.write("SET_MODEL:nemotron\nset_model: stub \n");
     socket.flush();
 
     QTRY_COMPARE(setModel.count(), 2);
-    QCOMPARE(setModel.at(0).at(0).toString(), QStringLiteral("parakeet"));
+    QCOMPARE(setModel.at(0).at(0).toString(), QStringLiteral("nemotron"));
     QCOMPARE(setModel.at(1).at(0).toString(), QStringLiteral("stub"));
 }
 
@@ -125,16 +125,18 @@ void TestIpc::pushToTalkCommands()
     QSignalSpy down(&server, &dex::IpcServer::pushToTalkDownRequested);
     QSignalSpy up(&server, &dex::IpcServer::pushToTalkUpRequested);
     QSignalSpy toggle(&server, &dex::IpcServer::pushToTalkToggleRequested);
+    QSignalSpy dictate(&server, &dex::IpcServer::dictateToggleRequested);
 
     QLocalSocket socket;
     socket.connectToServer(server.socketPath());
     QVERIFY(socket.waitForConnected(1000));
-    socket.write("PTT_DOWN\nptt_up\nPTT\n");
+    socket.write("PTT_DOWN\nptt_up\nPTT\ndictate\n");
     socket.flush();
 
     QTRY_COMPARE(down.count(), 1);
     QTRY_COMPARE(up.count(), 1);
     QTRY_COMPARE(toggle.count(), 1);
+    QTRY_COMPARE(dictate.count(), 1);
 }
 
 QTEST_GUILESS_MAIN(TestIpc)

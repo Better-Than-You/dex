@@ -8,17 +8,19 @@ description: Architect, implement, test, and debug Dex — a C++20/Qt6/QML Mater
 **Dex** is an offline voice command launcher for Arch Linux / Hyprland (`C++20`, `Qt6`, `QML`, `layer-shell-qt`, `toml++`, `sherpa-onnx`, Silero VAD, optional `llama.cpp`).
 **Strict Rule:** no cloud services and no chat-style LLM in the command path. Desktop routing, spoken-math normalisation, evaluation and differentiation are deterministic; the optional 0.8B SLM only rewrites noisy maths/calculus speech into a JSON command on demand.
 
-## Current Architecture: Single-Shot Parakeet ASR + Maths/Calculus SLM
-- `SherpaTranscriptProvider`: 16 kHz capture → Silero VAD → single-shot NVIDIA Parakeet TDT 0.6B v2 INT8 (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`, `model_type = "nemo_transducer"`).
-- Single-shot VAD mode: decoding runs once per complete VAD utterance (`utteranceFinalized`). No simulated-streaming partial decodes; `partialTextChanged` remains empty during speech while the UI displays "Listening..." with the live RMS audio-level pulse.
-- Tensor bucket padding: final VAD buffers are zero-padded to fixed discrete buckets (32000, 64000, 128000, 240000 samples) so ONNX Runtime reuses fixed tensor shapes without arena bloat.
+## Current Architecture: Streaming Nemotron ASR + Maths/Calculus SLM
+- `SherpaTranscriptProvider`: 16 kHz capture → Silero VAD → streaming NVIDIA Nemotron Speech Streaming EN 0.6B INT8 (`sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25`, 560 ms chunks, online recognizer C API, one stream per utterance, no `model_type`).
+- Hands-free VAD and push-to-talk emit the final on speech end or key release. `partialTextChanged` is emitted during speech about every 0.5–0.6 s, and the UI shows the live words beside a small waveform. Commands run only on the final transcript.
+- Push-to-talk (`PTT_DOWN`/`PTT_UP`, press capped at 30 s): the stream is padded with 0.3 s of silence, then input-finished and decoded on release.
+- Dictation (`DICTATE` toggles it): VAD splits speech into phrases at pauses (`asr.silence_timeout_ms`, default 800 ms). Each phrase gets a fresh stream with 600 ms pre-roll; a finished phrase is typed with `wtype -- <text>` (fallback `ydotool type`), never via a shell. Dictation never runs commands; push-to-talk is ignored while dictating.
+- Fixed 560 ms chunk shapes need no zero-padding buckets and no ONNX Runtime CPU config file.
 - Memory arena tuning: calls glibc `mallopt(M_ARENA_MAX, 2)` and `mallopt(M_MMAP_THRESHOLD, 32 * 1024)` at startup in `src/main.cpp` and `tests/tst_live_input.cpp`.
 - `StubTranscriptProvider`: headless text-injection backend intact and selectable via `--stub`, `asr.provider = "stub"`, or `SET_MODEL:stub`.
 - `LlamaMathTranslator`: on-demand `Qwen3.5-0.8B-Q4_K_M` via `llama.cpp`, GBNF-constrained JSON, cold start, idle unload.
 - `MathEvaluator`: returns `MathResult` (scalar **or** vector) with `sigmoid`/`sigma`, `relu`, `exp`, `softmax([...])`, `abs`.
 - `SymbolicDifferentiator`: AST + simplifier, e.g. `0.5*(y_hat-y)^2` wrt `y_hat` -> `y_hat - y`.
 - `CommandEngine` is **router-first**: `commands.toml` dispatches on the deterministic fast path; the SLM is only consulted for unmatched maths/calculus.
-- `scripts/download-models.sh`: downloads only `silero_vad.onnx`, `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`, and `Qwen3.5-0.8B-Q4_K_M.gguf` (`--skip-slm` to omit).
+- `scripts/download-models.sh`: downloads only `silero_vad.onnx`, `sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25`, and `Qwen3.5-0.8B-Q4_K_M.gguf` (`--skip-slm` to omit).
 - Deterministic fallback must keep working with `--stub`, without llama.cpp, and without the GGUF.
 
 ## Build & Verify Commands
@@ -49,10 +51,10 @@ description: Architect, implement, test, and debug Dex — a C++20/Qt6/QML Mater
 
 ## ASR Gotchas
 - Link `sherpa-onnx/c-api/c-api.h` + `libsherpa-onnx-c-api.so`. The prebuilt C++ wrapper has a pre-C++11 libstdc++ ABI and fails to link.
-- Parakeet requires `model_type = "nemo_transducer"`.
+- Nemotron needs sherpa-onnx >= 1.13.4 (2.0.1 tested). Do not set `model_type` for it.
 - Never touch sherpa objects from the GUI thread. All decoding happens on `SherpaWorker`.
-- Single-shot offline decoding: decode once per complete VAD utterance (`utteranceFinalized`). No simulated-streaming partial decodes; `partialTextChanged` stays empty during speech while UI shows "Listening..." with live RMS audio-level pulse.
-- Zero-pad final VAD buffer to fixed discrete buckets (32000, 64000, 128000, 240000 samples) before decoding to avoid ONNX Runtime arena bloat.
+- Streaming decoding: partials are emitted during speech; the final comes from the stream on VAD speech end or key release. Commands never run on partials.
+- Dictation types only finished phrases via `wtype` and never runs commands. Missing `wtype`/`ydotool` shows "Install wtype to type dictated text."
 - Under glibc, set `mallopt(M_ARENA_MAX, 2)` and `mallopt(M_MMAP_THRESHOLD, 32 * 1024)` at startup in `main.cpp` and `tst_live_input.cpp`.
 - At speech start, seed the active buffer with ~600 ms pre-roll to avoid clipping the first phoneme.
 - If the model bundle is missing, fall back to the stub and surface the error rather than aborting.

@@ -1,6 +1,7 @@
 #include "engine/ActionDispatcher.hpp"
 
 #include <QProcess>
+#include <QStandardPaths>
 
 namespace dex {
 
@@ -37,6 +38,36 @@ bool ActionDispatcher::copyToClipboard(const QString &text, QString *error)
         return false;
     }
 
+    return true;
+}
+
+bool ActionDispatcher::typeText(const QString &text, QString *error)
+{
+    QString program = QStandardPaths::findExecutable(QStringLiteral("wtype"));
+    QStringList args = {QStringLiteral("--"), text};
+    if (program.isEmpty()) {
+        program = QStandardPaths::findExecutable(QStringLiteral("ydotool"));
+        args.prepend(QStringLiteral("type"));
+    }
+    if (program.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("Install wtype to type dictated text.");
+        return false;
+    }
+
+    QProcess process;
+    process.start(program, args);
+    if (!process.waitForFinished(5000) || process.exitStatus() != QProcess::NormalExit
+        || process.exitCode() != 0) {
+        process.kill();
+        if (error) {
+            const QString stderrText = QString::fromUtf8(process.readAllStandardError()).trimmed();
+            *error = stderrText.isEmpty()
+                ? QStringLiteral("%1 failed to type the text.").arg(program)
+                : stderrText;
+        }
+        return false;
+    }
     return true;
 }
 

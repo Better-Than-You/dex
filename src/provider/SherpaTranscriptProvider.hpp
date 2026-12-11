@@ -14,13 +14,10 @@ namespace dex {
 
 class SherpaWorker;
 
-/// Live ASR provider: 16 kHz capture -> Silero VAD -> NVIDIA Parakeet TDT 0.6B
-/// v2 (INT8), decoded single-shot once per complete VAD utterance.
-///
-/// There is no simulated streaming: `partialTextChanged` is never emitted
-/// during speech, and `utteranceFinalized` fires exactly once when Silero VAD
-/// observes `asr.silence_timeout_ms` of trailing silence. The UI shows
-/// "Listening…" with the live RMS pulse until then.
+/// Live ASR provider: 16 kHz capture -> NVIDIA Nemotron Speech Streaming EN
+/// 0.6B (INT8, 560 ms chunks). `partialTextChanged` follows the speaker and
+/// `utteranceFinalized` fires once per utterance: on push-to-talk release, on
+/// Silero VAD speech end (hands-free), or at each pause while dictating.
 ///
 /// `StubTranscriptProvider` remains the alternative backend for headless
 /// testing (`--stub`, `asr.provider = "stub"`).
@@ -38,6 +35,8 @@ public:
     void beginPushToTalk() override;
     void endPushToTalk(bool decode) override;
     void setPushToTalkOnly(bool only) override;
+    void beginDictation() override;
+    void endDictation() override;
 
     /// Resolves and validates the model files without loading them. Called
     /// by ProviderFactory before the provider is handed to the controller.
