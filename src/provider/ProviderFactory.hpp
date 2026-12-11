@@ -18,8 +18,8 @@ struct ProviderSelection {
 
 /// Decides which transcript provider to build from `[asr]` configuration.
 ///
-/// There is a single live backend: NVIDIA Parakeet (INT8, single-shot per VAD
-/// utterance). `forceStub` comes from the `--stub` command-line flag and always
+/// There is a single live backend: NVIDIA Nemotron streaming (INT8, live
+/// partials). `forceStub` comes from the `--stub` command-line flag and always
 /// wins.
 class ProviderFactory
 {
@@ -28,7 +28,7 @@ public:
     static ProviderSelection resolve(const AsrConfig &config, bool forceStub);
 
     /// Builds the selected provider. Returns nullptr and fills `error` when
-    /// the Parakeet bundle is missing or incomplete.
+    /// the Nemotron bundle is missing or incomplete.
     static std::unique_ptr<ITranscriptProvider> create(const AsrConfig &config,
                                                        bool forceStub,
                                                        QObject *parent = nullptr,

@@ -27,7 +27,7 @@ Run via `ctest --test-dir build --output-on-failure -LE live` (8 suites; the
    - `"launch kitty"` → matches `launch_app`, program `kitty`
    - `"workspace 4"` → matches `hypr_workspace`, args `["dispatch", "workspace", "4"]`
 4. `tst_config`:
-   - shipped `config/config.toml` parses with the single-shot `[asr]` and
+   - shipped `config/config.toml` parses with the streaming `[asr]` and
      `[math_slm]` defaults
    - missing keys keep defaults (`provider = "sherpa"`,
      `math_slm.enabled = true`, `idle_unload_sec = 60`)
@@ -43,19 +43,19 @@ Run via `ctest --test-dir build --output-on-failure -LE live` (8 suites; the
    - `slmTranslatesSpeech` rows use a real `LlamaMathTranslator` when the GGUF
      exists and assert `usedSlm`, the JSON mode and the final result; the whole
      data set soft-skips when the GGUF is absent or the build has no llama.cpp.
-6. `tst_ipc`: control commands, `PARTIAL:`/`FINAL:`, `SET_MODEL:`, and
-   buffered/partial lines.
+6. `tst_ipc`: control commands, `PARTIAL:`/`FINAL:`, `SET_MODEL:`, `DICTATE`,
+   and buffered/partial lines.
 7. `tst_provider`:
    - factory defaults/`--stub` override and unknown-provider fallback
-   - canonical profile aliases (`parakeet-v2`/`accurate` → `parakeet`,
-     `stub` → `stub`) and rejection of `moonshine`/`whisper`
-   - Parakeet bundle discovery (`encoder.int8.onnx`, `decoder.int8.onnx`,
+   - canonical profile aliases (`streaming`/`live` → `nemotron`,
+     `stub` → `stub`) and rejection of `parakeet`/`moonshine`/`whisper`
+   - Nemotron bundle discovery (`encoder.int8.onnx`, `decoder.int8.onnx`,
      `joiner.int8.onnx`, `tokens.txt`, `silero_vad.onnx`)
    - missing VAD/joiner rejection, stub creation, missing-model failure
 8. `tst_audio`: SPSC ring-buffer round-trip, wrap-around, overflow drop count,
    and reset.
 9. `tst_live_input` (labelled `live`): end-to-end microphone test through the
-   production `AudioCapture` → Silero VAD → single-shot Parakeet path using the system
+   production `AudioCapture` → Silero VAD → streaming Nemotron path using the system
    default input. It has no fixed input to assert on, so it soft-skips when
    there is no input device, the model bundle is missing, or no speech arrives
    within the timeout. See §5.
@@ -76,7 +76,7 @@ exercise the UI and command engine on a machine without models.
 Start `./build/dex` and send commands over `/run/user/$(id -u)/dex.sock`:
 
 - `printf "SHOW\n" | socat - UNIX-CONNECT:/run/user/$(id -u)/dex.sock`
-- `printf "SET_MODEL:parakeet\n" | socat - UNIX-CONNECT:/run/user/$(id -u)/dex.sock`
+- `printf "SET_MODEL:nemotron\n" | socat - UNIX-CONNECT:/run/user/$(id -u)/dex.sock`
 - `printf "SET_MODEL:stub\n" | socat - UNIX-CONNECT:/run/user/$(id -u)/dex.sock`
 - `printf "PARTIAL:minus 2 into\n" | socat - UNIX-CONNECT:/run/user/$(id -u)/dex.sock`
 - `printf "FINAL:minus 2 into l.n.e\n" | socat - UNIX-CONNECT:/run/user/$(id -u)/dex.sock`
@@ -100,11 +100,16 @@ ORIG=$(pactl get-default-source)
 pactl set-default-source alsa_output.pci-0000_00_1f.3.analog-stereo.monitor
 
 # 3. Run Dex and play the sample.
+#    config/config.toml sets push_to_talk = true, which ignores hands-free VAD,
+#    so press the key (PTT_DOWN) before playback and release it (PTT_UP) after.
 QT_ASSUME_STDERR_HAS_CONSOLE=1 QT_QPA_PLATFORM=offscreen \
   ./build/dex --socket /tmp/dex-e2e.sock > /tmp/dex-e2e.log 2>&1 &
 sleep 4
+printf 'PTT_DOWN\n' | socat - UNIX-CONNECT:/tmp/dex-e2e.sock
 pw-play /tmp/speech.wav
 sleep 5
+printf 'PTT_UP\n' | socat - UNIX-CONNECT:/tmp/dex-e2e.sock
+sleep 2
 printf 'QUIT\n' | socat - UNIX-CONNECT:/tmp/dex-e2e.sock
 sleep 2
 
@@ -113,7 +118,7 @@ pactl set-default-source "$ORIG"
 grep -E 'Dex ASR' /tmp/dex-e2e.log
 ```
 
-Expected final transcript (punctuation and casing may vary):
+Expected final transcript (punctuation and casing included):
 
 ```
 After early nightfall, the yellow lamps would light up here and there the squalid quarter of the brothels.
@@ -121,14 +126,52 @@ After early nightfall, the yellow lamps would light up here and there the squali
 
 Useful logging:
 - `QT_ASSUME_STDERR_HAS_CONSOLE=1` keeps Qt logs on stderr.
-- The provider logs `Dex ASR: loaded parakeet ...`, `Dex ASR: final "..."`
-  and any dropped-sample warnings at info level; there is no separate
-  per-word debug category.
+- The provider logs `Dex ASR: loaded nemotron from ... (N threads, streaming)`,
+  `Dex ASR: final "..."` and any dropped-sample warnings at info level.
+- `QT_LOGGING_RULES='dex.asr.debug=true'` also prints `partial <text>` lines
+  for each partial hypothesis.
 
 Notes:
 - `QT_QPA_PLATFORM=offscreen` is only for headless verification; layer-shell is skipped.
-- Single-shot mode has no partial decodes: the whole VAD segment, including
-  its trailing silence, is decoded exactly once when the segment closes.
+- Partials arrive about every 0.5–0.6 s during speech. Commands run only on the
+  final transcript.
+- Measured on the laptop reference (8-core Alder Lake-U, 4 threads): model load
+  ~2.9 s, real-time factor ~0.5, peak RSS ~855 MB.
+
+Dictation check (fake `wtype`, no focused window needed):
+
+```sh
+# 1. Put a fake wtype first on PATH; it appends its arguments to a log file.
+mkdir -p /tmp/dex-fake-bin
+cat > /tmp/dex-fake-bin/wtype <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> /tmp/dex-wtype.log
+EOF
+chmod +x /tmp/dex-fake-bin/wtype
+rm -f /tmp/dex-wtype.log
+
+# 2. Start Dex with the fake wtype, toggle dictation on, play the sample, toggle off.
+PATH=/tmp/dex-fake-bin:$PATH QT_ASSUME_STDERR_HAS_CONSOLE=1 QT_QPA_PLATFORM=offscreen \
+  ./build/dex --socket /tmp/dex-dict.sock > /tmp/dex-dict.log 2>&1 &
+sleep 4
+printf 'DICTATE\n' | socat - UNIX-CONNECT:/tmp/dex-dict.sock
+pw-play /tmp/speech.wav
+sleep 5
+printf 'DICTATE\n' | socat - UNIX-CONNECT:/tmp/dex-dict.sock   # flushes and types the open phrase
+sleep 2
+printf 'QUIT\n' | socat - UNIX-CONNECT:/tmp/dex-dict.sock
+
+# 3. Inspect what would have been typed.
+cat /tmp/dex-wtype.log
+```
+
+Each line of the log is `-- <phrase> ` (note the trailing space). The phrases,
+joined together, should match the expected transcript above. Dictation never
+runs commands, so nothing else is dispatched.
+
+Notes:
+- The sample may be split into several phrases at pauses (`asr.silence_timeout_ms`).
+  Each finished phrase is typed once; nothing typed is revised later.
 
 ## 5. Live Microphone Test (`tst_live_input`)
 The fastest way to see the real pipeline transcribe and evaluate: run the test
@@ -144,7 +187,7 @@ each final transcript and engine result to stdout as it is decoded. The default
 (including the on-demand maths SLM):
 
 ```
-Live ASR test: input='Usb Audio Device Mono' model='parakeet' mode='engine'
+Live ASR test: input='Usb Audio Device Mono' model='nemotron' mode='engine'
 Listening - speak 1 utterance(s) now (25 s timeout)...
   [final]   minus 2 into ln e
   [slm]     {"mode":"eval","expr":"-2*ln(e)"}
@@ -152,8 +195,8 @@ Listening - speak 1 utterance(s) now (25 s timeout)...
 Captured 1 utterance(s): minus 2 into ln e
 ```
 
-The `[partial]` hook still exists for backends that emit live hypotheses, but
-single-shot Parakeet never does: `partialTextChanged` stays empty.
+The `[partial]` hook prints each partial hypothesis as Nemotron streams it.
+Commands still run only on the `[final]` transcript.
 
 Environment overrides:
 

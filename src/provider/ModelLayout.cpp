@@ -18,7 +18,7 @@ QString firstExisting(const QDir &dir, std::initializer_list<const char *> candi
 
 QString bundleDirectoryName()
 {
-    return QStringLiteral("sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8");
+    return QStringLiteral("sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25");
 }
 
 } // namespace
@@ -31,9 +31,9 @@ QString ModelLayout::bundleName()
 QString ModelLayout::canonicalProfile(const QString &raw)
 {
     const QString value = raw.trimmed().toLower();
-    if (value == QStringLiteral("parakeet") || value == QStringLiteral("parakeet-v2")
-        || value == QStringLiteral("parakeet-tdt") || value == QStringLiteral("accurate")) {
-        return QStringLiteral("parakeet");
+    if (value == QStringLiteral("nemotron") || value == QStringLiteral("streaming")
+        || value == QStringLiteral("live")) {
+        return QStringLiteral("nemotron");
     }
     if (value == QStringLiteral("stub")) {
         return QStringLiteral("stub");
@@ -43,7 +43,7 @@ QString ModelLayout::canonicalProfile(const QString &raw)
 
 QStringList ModelLayout::supportedProfiles()
 {
-    return {QStringLiteral("parakeet")};
+    return {QStringLiteral("nemotron")};
 }
 
 std::optional<ModelLayout> ModelLayout::resolve(const QString &modelDir,
@@ -71,9 +71,8 @@ std::optional<ModelLayout> ModelLayout::resolve(const QString &modelDir,
         const QDir dir(candidate);
 
         ModelLayout layout;
-        layout.profile = QStringLiteral("parakeet");
+        layout.profile = QStringLiteral("nemotron");
         layout.directory = dir.absolutePath();
-        layout.modelType = QStringLiteral("nemo_transducer");
 
         layout.encoder = firstExisting(dir, {"encoder.int8.onnx", "encoder.onnx"});
         layout.decoder = firstExisting(dir, {"decoder.int8.onnx", "decoder.onnx"});
@@ -107,7 +106,7 @@ std::optional<ModelLayout> ModelLayout::resolve(const QString &modelDir,
     }
 
     if (error) {
-        *error = QStringLiteral("No Parakeet model bundle found below %1 "
+        *error = QStringLiteral("No Nemotron streaming model bundle found below %1 "
                                 "(expected %2/ with encoder.int8.onnx, decoder.int8.onnx, "
                                 "joiner.int8.onnx, tokens.txt).")
                      .arg(base.absolutePath(), bundle);

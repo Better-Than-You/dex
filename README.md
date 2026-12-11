@@ -41,7 +41,7 @@ Add your own commands in [one TOML file](#configuration).
 
 | | |
 | :--- | :--- |
-| 🔒 **Local speech** | Silero VAD and NVIDIA Parakeet run on your CPU |
+| 🔒 **Local speech** | Silero VAD and NVIDIA Nemotron Speech Streaming run on your CPU |
 | ⚡ **Rules first** | Desktop commands are plain regex matches, with no language model involved |
 | 🧮 **Real maths** | Scalars, vectors, `softmax`, `sigmoid`, `relu` and symbolic derivatives |
 | 🧠 **Optional small model** | Cleans up noisy maths speech, loads on demand and unloads when idle |
@@ -57,10 +57,10 @@ compositor and a microphone that supports 16 kHz mono.
 
 ```sh
 sudo pacman -S --needed base-devel cmake ninja git curl \
-  qt6-base qt6-declarative qt6-multimedia layer-shell-qt tomlplusplus wl-clipboard
+  qt6-base qt6-declarative qt6-multimedia layer-shell-qt tomlplusplus wl-clipboard wtype
 ```
 
-**2. Install [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases)** (C API and ONNX Runtime), so that these exist:
+**2. Install [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases) 1.13.4 or newer** (C API and ONNX Runtime), so that these exist:
 
 ```
 /usr/local/include/sherpa-onnx/c-api/c-api.h
@@ -87,7 +87,7 @@ cmake --build build
 | File | Purpose | Size |
 | :--- | :--- | :--- |
 | `silero_vad.onnx` | Detects when you start and stop talking | ~0.6 MB |
-| `sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` | Speech recognition | ~650 MB |
+| `sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25` | Speech recognition | ~633 MB (465 MB download) |
 | `Qwen3.5-0.8B-Q4_K_M.gguf` | Optional maths translator | ~510 MB |
 
 Pass `--skip-slm` to leave out the maths model, or `--dir=/path` to store the
@@ -126,6 +126,14 @@ to finish.
 With `push_to_talk = false`, Dex listens all the time and the same
 `pkill -USR1 -x dex` binding toggles the overlay.
 
+**Dictation** types what you say into the focused window, one finished phrase at
+a time. Bind the `DICTATE` command to its own key; sending it again stops dictation.
+Dictation never runs commands, and needs `wtype` (or `ydotool` as a fallback).
+
+| Compositor | Example keybinding |
+| :--- | :--- |
+| Hyprland | `bind = SUPER, D, exec, printf 'DICTATE\n' \| socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/dex.sock` |
+
 When a command asks for confirmation, press **Enter** to run it or **Esc** to
 cancel.
 
@@ -154,9 +162,10 @@ Send newline-delimited commands to `$XDG_RUNTIME_DIR/dex.sock`:
 ```
 SHOW | HIDE | TOGGLE | CONFIRM | CANCEL | QUIT
 PTT_DOWN | PTT_UP | PTT          (push-to-talk press, release, tap)
+DICTATE                          (toggle dictation)
 PARTIAL:<text>
 FINAL:<text>
-SET_MODEL:parakeet|stub
+SET_MODEL:nemotron|stub
 ```
 
 You can try Dex without a microphone (this needs `socat`):
@@ -196,7 +205,7 @@ layerrule = noanim, dex
 
 ```mermaid
 flowchart LR
-    mic([🎙️ Microphone]) --> vad[Silero VAD] --> asr[Parakeet ASR]
+    mic([🎙️ Microphone]) --> vad[Silero VAD] --> asr[Nemotron ASR]
     asr --> router{Command rule?}
     router -->|yes| action([🚀 Run action])
     router -->|no| gate{Maths?}
@@ -205,8 +214,9 @@ flowchart LR
 ```
 
 1. Audio is captured at 16 kHz and passed through a lock-free ring buffer.
-2. Silero VAD finds the end of your sentence.
-3. Parakeet transcribes the whole sentence in one pass.
+2. Silero VAD finds the end of your sentence (or the key release, in push-to-talk).
+3. Nemotron streams the speech in 560 ms chunks, so partial text appears as you
+   talk. The final transcript comes when you finish.
 4. Your command rules are checked first.
 5. Otherwise, maths is evaluated or differentiated. The optional model may
    rewrite noisy speech first, and any failure falls back to the parser.

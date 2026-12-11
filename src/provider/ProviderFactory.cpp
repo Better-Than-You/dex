@@ -25,7 +25,7 @@ ProviderSelection ProviderFactory::resolve(const AsrConfig &config, bool forceSt
                     .arg(config.provider)};
     }
 
-    return {ProviderKind::Sherpa, QStringLiteral("sherpa-onnx (Parakeet)")};
+    return {ProviderKind::Sherpa, QStringLiteral("sherpa-onnx (Nemotron streaming)")};
 }
 
 std::unique_ptr<ITranscriptProvider> ProviderFactory::create(const AsrConfig &config,

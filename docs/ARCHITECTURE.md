@@ -4,14 +4,17 @@
 Configured in `~/.config/dex/config.toml`:
 
 - **Provider (`asr.provider`):**
-  - `"sherpa"` (default) — live 16 kHz capture → Silero VAD → single-shot NVIDIA Parakeet.
+  - `"sherpa"` (default) — live 16 kHz capture → Silero VAD → streaming NVIDIA Nemotron.
   - `"stub"` — no audio; transcripts are injected over the IPC socket. The
     `--stub` command-line flag forces this backend regardless of config.
 - **Model:**
-  - NVIDIA Parakeet TDT 0.6B v2 INT8 (`sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8`,
-    `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`, `tokens.txt`,
-    `model_type = "nemo_transducer"`).
-  - Profile switching is removed; the single live model is Parakeet (with `stub`
+  - NVIDIA Nemotron Speech Streaming EN 0.6B INT8
+    (`sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25`,
+    560 ms chunks, `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`,
+    `tokens.txt`). It runs through the sherpa-onnx online recognizer C API with
+    greedy search, one stream per utterance, and no `model_type`. Requires
+    sherpa-onnx >= 1.13.4 (2.0.1 tested).
+  - Profile switching is removed; the single live model is Nemotron (with `stub`
     retained for headless testing).
 - **Maths SLM (`math_slm`):**
   - `enabled` (default `true`), `model_path` (default
@@ -35,7 +38,7 @@ Dex keeps the real-time audio callback and the heavy inference path apart:
    thread computes a smoothed RMS level (`levelChanged`) for the QML pulse.
 2. **Worker thread** (`dex-asr`) — `SherpaWorker` owns the sherpa-onnx
    recognizer and Silero VAD. A 30 ms timer drains the ring buffer, runs VAD,
-   accumulates the active segment, and performs single-shot offline decodes.
+   accumulates the active segment, and feeds the online stream in 560 ms chunks.
 3. **GUI thread** — signals from the worker are queued back to
    `AppController`, which updates QML. No sherpa object is ever touched from
    the UI thread.
@@ -49,21 +52,31 @@ newest samples and the worker logs the drop count.
 2. `SherpaWorker::tick()` drains the buffer and feeds the VAD.
 3. **Speech start:** the worker seeds the active buffer with ~600 ms of
    pre-roll held before detection, so the first phoneme is not clipped.
-4. **During speech:** the active buffer accumulates VAD-positive audio plus
-   trailing silence. There are no live simulated-streaming partial decodes;
-   `partialTextChanged` remains empty, and the UI displays "Listening..." with
-   the live RMS audio-level pulse.
+4. **During speech:** the active stream receives VAD-positive audio in 560 ms
+   chunks. The worker emits `partialTextChanged` about every 0.5–0.6 s, and the
+   UI shows the live words next to a small waveform block.
 5. **Speech end:** the VAD closes the segment after
-   `asr.silence_timeout_ms`. The complete buffer is zero-padded up to fixed
-   discrete buckets (32000, 64000, 128000, or 240000 samples) so ONNX Runtime
-   reuses fixed tensor shapes without arena bloat. Under glibc, `mallopt(M_ARENA_MAX, 2)`
-   and `mallopt(M_MMAP_THRESHOLD, 32 * 1024)` are applied at startup.
-6. The worker decodes once via `SherpaOnnxDecodeOfflineStream`, emits
-   `utteranceFinalized`, and returns to `Listening`.
+   `asr.silence_timeout_ms`. The stream is padded with 0.3 s of silence and
+   marked input-finished, so the last words are decoded. Fixed 560 ms chunk
+   shapes mean no zero-padding buckets or ONNX Runtime CPU config are needed.
+   Under glibc, `mallopt(M_ARENA_MAX, 2)` and `mallopt(M_MMAP_THRESHOLD, 32 * 1024)`
+   are applied at startup.
+6. The worker emits `utteranceFinalized` with the decoded text and returns to
+   `Listening`. Commands run only on this final transcript.
+
+Push-to-talk follows the same stream path: the stream is fed for the whole
+press (capped at 30 s), and the final is decoded on key release after a 160 ms
+tail.
+
+Dictation (`DICTATE`) uses the same stream, but the VAD splits speech into
+phrases at pauses. Each phrase gets a fresh stream with 600 ms pre-roll, and a
+finished phrase is typed into the focused window with `wtype`. Dictation never
+runs commands.
 
 `ITranscriptProvider` is the only contract downstream code sees:
 `partialTextChanged`, `utteranceFinalized`, `stateChanged`, `levelChanged`,
-`errorTextChanged`, plus `start`/`stop`/`setModelProfile`.
+`errorTextChanged`, `dictationEnded`, plus `start`/`stop`/`setModelProfile`,
+`beginDictation`/`endDictation`.
 
 ## 4. Command Pipeline
 After `CommandEngine` receives `utteranceFinalized`:
@@ -127,10 +140,13 @@ injection, and model switching:
 - `SHOW` / `HIDE` / `TOGGLE` — overlay visibility
 - `PARTIAL:<text>` — inject a partial transcript (useful in stub mode)
 - `FINAL:<text>` — inject a finalized utterance
-- `SET_MODEL:<parakeet|stub>` — hot-switch between the live Parakeet provider
-  and the text-injection stub. `parakeet` accepts the canonical aliases
-  (`parakeet-v2`, `parakeet-tdt`, `accurate`); anything else, including
-  `moonshine`, is rejected and surfaces `Unknown ASR profile` in the UI.
+- `SET_MODEL:<nemotron|stub>` — hot-switch between the live Nemotron provider
+  and the text-injection stub. `nemotron` accepts the canonical aliases
+  (`streaming`, `live`); anything else, including `parakeet`, is rejected and
+  surfaces `Unknown ASR profile` in the UI.
+- `DICTATE` — toggle dictation mode (see §3). Bind it to its own hotkey, e.g.
+  `bind = SUPER, D, exec, printf 'DICTATE\n' | socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/dex.sock`.
+  Requires `wtype` (pacman package `wtype`), with `ydotool` as fallback.
 - `CONFIRM` / `CANCEL` — resolve a pending `confirm = true` action
 - `QUIT` — clean daemon shutdown
 
@@ -139,16 +155,17 @@ Default base directory: `~/.local/share/dex/models`
 (`$XDG_DATA_HOME/dex/models` when set). `ModelLayout` searches the base
 directory and known bundle subdirectories for the required files:
 
-- **Parakeet:** `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`,
-  `tokens.txt`, with `model_type = "nemo_transducer"`. `ModelLayout` also
-  accepts the non-INT8 filenames (`encoder.onnx`, …) for a manually converted
-  bundle, but the shipped download uses INT8.
+- **Nemotron:** bundle dir `sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25`
+  with `encoder.int8.onnx`, `decoder.int8.onnx`, `joiner.int8.onnx`,
+  `tokens.txt`. `ModelLayout` also accepts the non-INT8 filenames
+  (`encoder.onnx`, …) for a manually converted bundle, but the shipped download
+  uses INT8.
 - **VAD:** `silero_vad.onnx`, either beside the bundle or in the base
   directory; `asr.vad_model` can override the path.
 - **Maths SLM:** `Qwen3.5-0.8B-Q4_K_M.gguf` (about 510 MB), located via
   `math_slm.model_path`; the default is the base directory above.
 
-`scripts/download-models.sh` downloads the VAD, the Parakeet bundle and the
+`scripts/download-models.sh` downloads the VAD, the Nemotron bundle and the
 GGUF (`--skip-slm` skips the GGUF) and prints a required-file checklist. If the
 ASR bundle is missing or incomplete, `ProviderFactory` returns an error and
 `AppController` falls back to the stub and surfaces the error in the UI instead

@@ -44,6 +44,7 @@ class AppController : public QObject
     Q_PROPERTY(bool pushToTalk READ pushToTalk CONSTANT)
     Q_PROPERTY(int previewMs READ previewMs CONSTANT)
     Q_PROPERTY(bool pushToTalkHeld READ pushToTalkHeld NOTIFY pushToTalkHeldChanged)
+    Q_PROPERTY(bool dictating READ dictating NOTIFY dictatingChanged)
     Q_PROPERTY(int windowWidth READ windowWidth CONSTANT)
     Q_PROPERTY(int margin READ margin CONSTANT)
     Q_PROPERTY(bool anchorBottom READ anchorBottom CONSTANT)
@@ -89,6 +90,7 @@ public:
     /// Push-to-talk applies to the daemon; one-shot runs keep listening.
     bool pushToTalk() const { return m_config.general.pushToTalk && m_config.general.daemon; }
     bool pushToTalkHeld() const { return m_pttHeld; }
+    bool dictating() const { return m_dictating; }
     int previewMs() const { return m_config.general.previewMs; }
     int windowWidth() const { return m_config.ui.width; }
     int margin() const { return m_config.ui.margin; }
@@ -113,6 +115,8 @@ public slots:
     void handlePushToTalkDown();
     void handlePushToTalkUp();
     void handlePushToTalkToggle();
+    /// Starts dictation, or stops it (the last phrase is still typed).
+    void handleDictateToggle();
 
     Q_INVOKABLE void showOverlay();
     Q_INVOKABLE void hideOverlay();
@@ -135,6 +139,7 @@ signals:
     void audioLevelChanged();
     void modelProfileChanged();
     void pushToTalkHeldChanged();
+    void dictatingChanged();
 
 private:
     void setState(State state);
@@ -149,6 +154,8 @@ private:
     void handleUtteranceEmpty();
     void connectProvider();
     void setPushToTalkHeld(bool held);
+    void typeDictation(const QString &text);
+    void handleDictationEnded();
 
     Config m_config;
     RuleRouter &m_router;
@@ -175,6 +182,7 @@ private:
     bool m_resultCopied = false;
     bool m_overlayVisible = false;
     bool m_pttHeld = false;
+    bool m_dictating = false;
     std::optional<RouteResult> m_pending;
 };
 

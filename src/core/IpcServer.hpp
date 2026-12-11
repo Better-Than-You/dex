@@ -15,7 +15,8 @@ namespace dex {
 ///   SHOW | HIDE | TOGGLE | QUIT | CONFIRM | CANCEL
 ///   PARTIAL:<text>
 ///   FINAL:<text>
-///   SET_MODEL:<parakeet|stub>
+///   SET_MODEL:<nemotron|stub>
+///   PTT_DOWN | PTT_UP | PTT | DICTATE (toggle typing into the focused app)
 class IpcServer : public QObject
 {
     Q_OBJECT
@@ -45,6 +46,7 @@ signals:
     void pushToTalkDownRequested();
     void pushToTalkUpRequested();
     void pushToTalkToggleRequested();
+    void dictateToggleRequested();
 
 private:
     void handleConnection();

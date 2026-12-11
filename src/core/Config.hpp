@@ -18,10 +18,10 @@ struct GeneralConfig {
 };
 
 struct AsrConfig {
-    /// "sherpa" (default, Parakeet single-shot) or "stub". `--stub` overrides
+    /// "sherpa" (default, Nemotron streaming) or "stub". `--stub` overrides
     /// this at runtime.
     QString provider = QStringLiteral("sherpa");
-    /// Base directory that holds the Parakeet bundle and `silero_vad.onnx`.
+    /// Base directory that holds the Nemotron bundle and `silero_vad.onnx`.
     QString modelDir;
     /// Optional explicit VAD model path. Empty -> `<modelDir>/silero_vad.onnx`.
     QString vadModel;

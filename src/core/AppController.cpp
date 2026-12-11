@@ -64,7 +64,7 @@ AppController::AppController(Config config, RuleRouter *router, bool forceStub, 
 
     const ProviderSelection selection = ProviderFactory::resolve(m_config.asr, forceStub);
     m_modelProfile =
-        selection.kind == ProviderKind::Stub ? QStringLiteral("stub") : QStringLiteral("parakeet");
+        selection.kind == ProviderKind::Stub ? QStringLiteral("stub") : QStringLiteral("nemotron");
     m_providerName =
         selection.kind == ProviderKind::Stub ? QStringLiteral("stub") : QStringLiteral("sherpa");
 
@@ -96,6 +96,8 @@ void AppController::connectProvider()
             this, &AppController::handleFinal);
     connect(m_provider.get(), &ITranscriptProvider::utteranceEmpty,
             this, &AppController::handleUtteranceEmpty);
+    connect(m_provider.get(), &ITranscriptProvider::dictationEnded,
+            this, &AppController::handleDictationEnded);
     connect(m_provider.get(), &ITranscriptProvider::levelChanged, this, [this](qreal level) {
         if (qFuzzyCompare(m_audioLevel + 1.0, level + 1.0))
             return;
@@ -221,7 +223,62 @@ void AppController::handlePartial(const QString &text)
 
 void AppController::handleFinal(const QString &text)
 {
-    processUtterance(text);
+    if (m_dictating)
+        typeDictation(text);
+    else
+        processUtterance(text);
+}
+
+void AppController::handleDictateToggle()
+{
+    if (m_dictating) {
+        setState(Processing);
+        if (m_provider)
+            m_provider->endDictation(); // types the last phrase, then dictationEnded
+        return;
+    }
+    if (m_pttHeld || m_state == Confirming)
+        return;
+    clearAutoHide();
+    m_pending.reset();
+    resetTransientState();
+    m_partialText.clear();
+    emit partialTextChanged();
+    m_dictating = true;
+    emit dictatingChanged();
+    setOverlayVisible(true);
+    setState(Listening);
+    if (m_provider)
+        m_provider->beginDictation();
+}
+
+void AppController::typeDictation(const QString &text)
+{
+    m_partialText.clear();
+    emit partialTextChanged();
+    // Phrases are typed whole once final, so nothing typed is ever revised.
+    QString error;
+    if (ActionDispatcher::typeText(text + QLatin1Char(' '), &error))
+        return;
+    m_errorText = error;
+    m_statusTitle = QStringLiteral("Cannot type");
+    m_statusDetail.clear();
+    emit statusChanged();
+    setState(Error);
+    if (m_provider)
+        m_provider->endDictation();
+}
+
+void AppController::handleDictationEnded()
+{
+    if (!m_dictating)
+        return;
+    m_dictating = false;
+    emit dictatingChanged();
+    if (m_state == Error)
+        scheduleAutoHide();
+    else
+        hideOverlay();
 }
 
 void AppController::setPushToTalkHeld(bool held)
@@ -234,8 +291,8 @@ void AppController::setPushToTalkHeld(bool held)
 
 void AppController::handlePushToTalkDown()
 {
-    if (m_pttHeld)
-        return; // key auto-repeat
+    if (m_pttHeld || m_dictating)
+        return; // key auto-repeat, or dictation owns the microphone
     clearAutoHide();
     m_pending.reset();
     resetTransientState();
@@ -299,7 +356,7 @@ void AppController::handleSetModel(const QString &profile)
     const QString canonical = ModelLayout::canonicalProfile(profile);
     if (canonical.isEmpty()) {
         m_errorText =
-            QStringLiteral("Unknown ASR profile \"%1\" (Dex only supports parakeet or stub).")
+            QStringLiteral("Unknown ASR profile \"%1\" (Dex only supports nemotron or stub).")
                 .arg(profile.trimmed());
         emit statusChanged();
         return;
@@ -312,11 +369,11 @@ void AppController::handleSetModel(const QString &profile)
         m_providerName = QStringLiteral("stub");
         connectProvider();
         m_provider->start();
-    } else if (canonical == QStringLiteral("parakeet") && dynamic_cast<StubTranscriptProvider *>(m_provider.get())) {
+    } else if (canonical == QStringLiteral("nemotron") && dynamic_cast<StubTranscriptProvider *>(m_provider.get())) {
         QString error;
         auto newProvider = ProviderFactory::create(m_config.asr, false, nullptr, &error);
         if (!newProvider) {
-            m_errorText = QStringLiteral("Cannot switch to Parakeet: %1").arg(error);
+            m_errorText = QStringLiteral("Cannot switch to Nemotron: %1").arg(error);
             emit statusChanged();
             return;
         }
@@ -353,6 +410,8 @@ void AppController::showOverlay()
 
 void AppController::hideOverlay()
 {
+    if (m_dictating && m_provider)
+        m_provider->endDictation(); // the provider stops; the flag clears on dictationEnded
     if (m_pttHeld) {
         setPushToTalkHeld(false);
         if (m_provider)

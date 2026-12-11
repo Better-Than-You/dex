@@ -288,6 +288,8 @@ int main(int argc, char *argv[])
                          &controller, &AppController::handlePushToTalkUp);
         QObject::connect(&ipc, &IpcServer::pushToTalkToggleRequested,
                          &controller, &AppController::handlePushToTalkToggle);
+        QObject::connect(&ipc, &IpcServer::dictateToggleRequested,
+                         &controller, &AppController::handleDictateToggle);
     }
 
     return app.exec();

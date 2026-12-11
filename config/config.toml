@@ -10,7 +10,7 @@ push_to_talk = true
 preview_ms = 700
 
 [asr]
-# "sherpa" (live microphone, Parakeet single-shot) or "stub" (text injected
+# "sherpa" (live microphone, Nemotron streaming) or "stub" (text injected
 # over the IPC socket). `--stub` forces the stub regardless of this value.
 provider = "sherpa"
 model_dir = "~/.local/share/dex/models"

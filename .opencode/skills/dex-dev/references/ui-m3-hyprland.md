@@ -30,7 +30,7 @@ Attach `LayerShellQt::Window::get(window)` to the root `QQuickWindow`:
 - Radii: `radiusPill: 28`, `radiusCard: 20`, `radiusChip: 12`
 
 ## 3. UI States
-- `Listening`: Pill container (`radiusPill`), primary dot whose size/opacity follows `AppController.audioLevel` (plus a soft halo/pulse), title `Listening…`. Single-shot Parakeet emits no partials, so no streaming text appears; stub mode explains how to inject `FINAL:<text>` in the detail line.
+- `Listening`: Pill container (`radiusPill`), primary dot whose size/opacity follows `AppController.audioLevel` (plus a soft halo/pulse), title `Listening…`. When partial text exists, the waveform shrinks to a 10-bar block on the left and the live words show to its right (newest words kept, elided on the left); the pill widens to fit. Stub mode explains how to inject `FINAL:<text>` in the detail line.
 - `Processing`: Same pill with `Working…` and a `BusyIndicator`; the finalized transcript is the detail line.
 - `CommandExecuted`: Executed pill (`secondaryContainer` check icon, e.g. `Search • arch linux`) with a `Done` detail line.
 - `MathResult`: Expression subtitle (`contentSurfaceVariant`) + 24px `Font.DemiBold` result (`contentSurface`) + `"Copied"` badge (`tertiaryContainer`).

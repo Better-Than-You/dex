@@ -61,10 +61,12 @@ Window {
         }
         readonly property bool listening: kind === "wave"
                                           && root.shownState !== AppController.Processing
+        // Live words while speaking: the waveform shrinks to the left.
+        readonly property bool hasText: kind === "wave" && AppController.partialText.length > 0
         readonly property real maxWidth: root.width - root.pad * 2
         readonly property real targetWidth: {
             switch (kind) {
-            case "wave": return Math.min(maxWidth, 264)
+            case "wave": return Math.min(maxWidth, hasText ? Math.max(264, liveText.implicitWidth + 112) : 264)
             case "result": return Math.min(maxWidth, Math.max(240, resultLayer.implicitWidth))
             case "done": return Math.min(maxWidth, Math.max(200, doneLayer.implicitWidth))
             case "confirm": return Math.min(maxWidth, Math.max(320, confirmLayer.implicitWidth))
@@ -155,14 +157,34 @@ Window {
         PillLayer {
             on: pill.kind === "wave"
             Waveform {
-                anchors.fill: parent
+                id: wave
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
                 anchors.leftMargin: 22
-                anchors.rightMargin: 22
                 anchors.topMargin: 11
                 anchors.bottomMargin: 11
+                width: pill.hasText ? 64 : parent.width - 44
+                barCount: pill.hasText ? 10 : 34
                 level: AppController.audioLevel
                 active: pill.listening && root.open
                 busy: root.shownState === AppController.Processing
+            }
+
+            Text {
+                id: liveText
+                visible: pill.hasText
+                anchors.left: wave.right
+                anchors.right: parent.right
+                anchors.leftMargin: 14
+                anchors.rightMargin: 22
+                anchors.verticalCenter: parent.verticalCenter
+                text: AppController.partialText
+                color: Theme.contentSurface
+                font.family: Theme.fontSans
+                font.pixelSize: Theme.fontBody
+                elide: Text.ElideLeft // newest words stay visible
+                maximumLineCount: 1
             }
         }
 

@@ -127,6 +127,8 @@ void IpcServer::handleLine(const QString &line)
         emit pushToTalkUpRequested();
     } else if (command == QStringLiteral("PTT")) {
         emit pushToTalkToggleRequested();
+    } else if (command == QStringLiteral("DICTATE")) {
+        emit dictateToggleRequested();
     }
 }
 
